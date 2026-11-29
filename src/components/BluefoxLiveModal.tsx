@@ -13,6 +13,7 @@ import {
   RotateCcw,
   SlidersHorizontal,
   Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { supabase, supabaseKey } from '../lib/supabase';
@@ -93,46 +94,168 @@ function getFileExtensionFromMime(mimeType: string): string {
   return 'webm';
 }
 
-function base64ToAudioBlobUrl(base64Input: string): string {
-  const trimmed = (base64Input || '').trim();
+const SILENT_WAV_DATA_URI =
+  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+
+interface DecodedBase64Result {
+  bytes: Uint8Array;
+  mimeType: string;
+  sampleRate?: number;
+}
+
+function normalizeAndDecodeBase64(base64Input: string): DecodedBase64Result {
+  const trimmed = (base64Input || '').trim().replace(/^["']|["']$/g, '');
   if (!trimmed) throw new Error('Audio balasan dari server kosong.');
 
-  let mimeType = 'audio/mpeg';
+  let mimeType = '';
+  let sampleRate: number | undefined;
   let pureBase64 = trimmed;
 
   if (trimmed.startsWith('data:')) {
     const commaIdx = trimmed.indexOf(',');
     if (commaIdx !== -1) {
       const header = trimmed.slice(5, commaIdx);
-      const semiIdx = header.indexOf(';');
-      if (semiIdx !== -1) {
-        mimeType = header.slice(0, semiIdx) || mimeType;
+      const parts = header.split(';');
+      if (parts[0]) {
+        mimeType = parts[0].trim().toLowerCase();
+      }
+      for (const part of parts.slice(1)) {
+        const rateMatch = part.trim().match(/^rate=(\d+)$/i);
+        if (rateMatch) {
+          const parsedRate = Number(rateMatch[1]);
+          if (Number.isFinite(parsedRate) && parsedRate > 0) {
+            sampleRate = parsedRate;
+          }
+        }
       }
       pureBase64 = trimmed.slice(commaIdx + 1);
     }
   }
 
-  const cleanBase64 = pureBase64.replace(/\s+/g, '');
-  const binaryStr = window.atob(cleanBase64);
+  let normalized = pureBase64
+    .replace(/\s+/g, '')
+    .replace(/-/g, '+')
+    .replace(/_/g, '/')
+    .replace(/[^A-Za-z0-9+/=]/g, '');
+
+  const mod = normalized.length % 4;
+  if (mod === 2) normalized += '==';
+  else if (mod === 3) normalized += '=';
+
+  const binaryStr = window.atob(normalized);
   const len = binaryStr.length;
   const bytes = new Uint8Array(len);
   for (let i = 0; i < len; i++) {
     bytes[i] = binaryStr.charCodeAt(i);
   }
 
-  // Deteksi tipe audio dari header byte jika tidak berupa data URI
-  if (!trimmed.startsWith('data:') && len >= 4) {
+  if (!mimeType && len >= 4) {
     if (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46) {
       mimeType = 'audio/wav';
+    } else if (
+      (bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) ||
+      (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0)
+    ) {
+      mimeType = 'audio/mpeg';
     } else if (bytes[0] === 0x4f && bytes[1] === 0x67 && bytes[2] === 0x67 && bytes[3] === 0x53) {
       mimeType = 'audio/ogg';
+    } else if (bytes[0] === 0x66 && bytes[1] === 0x4c && bytes[2] === 0x61 && bytes[3] === 0x43) {
+      mimeType = 'audio/flac';
     } else if (bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3) {
       mimeType = 'audio/webm';
+    } else if (
+      len >= 8 &&
+      bytes[4] === 0x66 &&
+      bytes[5] === 0x74 &&
+      bytes[6] === 0x79 &&
+      bytes[7] === 0x70
+    ) {
+      mimeType = 'audio/mp4';
     }
   }
 
-  const blob = new Blob([bytes], { type: mimeType });
-  return URL.createObjectURL(blob);
+  return { bytes, mimeType: mimeType || 'audio/mpeg', sampleRate };
+}
+
+function detectContainerMime(bytes: Uint8Array): string {
+  if (bytes.length >= 4) {
+    if (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46) {
+      return 'audio/wav';
+    }
+    if (
+      (bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) ||
+      (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0)
+    ) {
+      return 'audio/mpeg';
+    }
+    if (bytes[0] === 0x4f && bytes[1] === 0x67 && bytes[2] === 0x67 && bytes[3] === 0x53) {
+      return 'audio/ogg';
+    }
+    if (bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3) {
+      return 'audio/webm';
+    }
+    if (
+      bytes.length >= 8 &&
+      bytes[4] === 0x66 &&
+      bytes[5] === 0x74 &&
+      bytes[6] === 0x79 &&
+      bytes[7] === 0x70
+    ) {
+      return 'audio/mp4';
+    }
+  }
+  return '';
+}
+
+function wrapPcm16ToWavBytes(pcmBytes: Uint8Array, sampleRate = 24000, numChannels = 1): Uint8Array {
+  const usableLength = pcmBytes.byteLength - (pcmBytes.byteLength % 2);
+  const wavBuffer = new ArrayBuffer(44 + usableLength);
+  const view = new DataView(wavBuffer);
+
+  const writeAscii = (offset: number, str: string) => {
+    for (let i = 0; i < str.length; i++) {
+      view.setUint8(offset + i, str.charCodeAt(i));
+    }
+  };
+
+  const bitsPerSample = 16;
+  const blockAlign = (numChannels * bitsPerSample) / 8;
+  const byteRate = sampleRate * blockAlign;
+
+  writeAscii(0, 'RIFF');
+  view.setUint32(4, 36 + usableLength, true);
+  writeAscii(8, 'WAVE');
+  writeAscii(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, numChannels, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, byteRate, true);
+  view.setUint16(32, blockAlign, true);
+  view.setUint16(34, bitsPerSample, true);
+  writeAscii(36, 'data');
+  view.setUint32(40, usableLength, true);
+
+  new Uint8Array(wavBuffer, 44).set(pcmBytes.subarray(0, usableLength));
+  return new Uint8Array(wavBuffer);
+}
+
+function createAudioBufferFromPcm16(
+  audioCtx: AudioContext,
+  pcmBytes: Uint8Array,
+  sampleRate = 24000
+): AudioBuffer {
+  const sampleCount = Math.floor(pcmBytes.byteLength / 2);
+  if (sampleCount <= 0) {
+    throw new Error('Data PCM audio terlalu pendek.');
+  }
+  const buffer = audioCtx.createBuffer(1, sampleCount, sampleRate);
+  const channelData = buffer.getChannelData(0);
+  const view = new DataView(pcmBytes.buffer, pcmBytes.byteOffset, sampleCount * 2);
+  for (let i = 0; i < sampleCount; i++) {
+    channelData[i] = view.getInt16(i * 2, true) / 32768;
+  }
+  return buffer;
 }
 
 async function resolveSupabaseAuthToken(): Promise<string> {
@@ -181,6 +304,7 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<BluefoxLiveMessage[]>([]);
   const [isMuted, setIsMuted] = useState<boolean>(false);
+  const [isAiAudioMuted, setIsAiAudioMuted] = useState<boolean>(false);
   const [showTranscript, setShowTranscript] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [audioLevel, setAudioLevel] = useState<number>(0);
@@ -216,6 +340,7 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
   const sessionIdRef = useRef<string | null>(null);
   const isSessionActiveRef = useRef<boolean>(false);
   const isMutedRef = useRef<boolean>(false);
+  const isAiAudioMutedRef = useRef<boolean>(false);
   const selectedVoiceRef = useRef<string>(selectedVoiceId);
   const selectedLanguageRef = useRef<BluefoxLiveLanguage>(selectedLanguage);
   const openRouterTtsModelIdRef = useRef<string>(openRouterTtsModelId);
@@ -225,6 +350,8 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
   const audioContextRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const sourceNodeRef = useRef<MediaStreamAudioSourceNode | null>(null);
+  const aiGainNodeRef = useRef<GainNode | null>(null);
+  const activeBufferSourceRef = useRef<AudioBufferSourceNode | null>(null);
   const rafIdRef = useRef<number | null>(null);
   const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
   const activeAudioUrlRef = useRef<string | null>(null);
@@ -348,6 +475,22 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
     }
   }, [isMuted]);
 
+  useEffect(() => {
+    isAiAudioMutedRef.current = isAiAudioMuted;
+    const ctx = audioContextRef.current;
+    if (aiGainNodeRef.current && ctx && ctx.state !== 'closed') {
+      try {
+        aiGainNodeRef.current.gain.setValueAtTime(isAiAudioMuted ? 0 : 1, ctx.currentTime);
+      } catch {
+        aiGainNodeRef.current.gain.value = isAiAudioMuted ? 0 : 1;
+      }
+    }
+    if (audioPlayerRef.current) {
+      audioPlayerRef.current.muted = isAiAudioMuted;
+      audioPlayerRef.current.volume = isAiAudioMuted ? 0 : 1;
+    }
+  }, [isAiAudioMuted]);
+
   // Timer durasi sesi aktif
   useEffect(() => {
     if (!isOpen || liveState === 'IDLE') {
@@ -391,6 +534,16 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
   }, [liveState]);
 
   const stopAudioPlayback = useCallback(() => {
+    if (activeBufferSourceRef.current) {
+      try {
+        activeBufferSourceRef.current.onended = null;
+        activeBufferSourceRef.current.stop();
+        activeBufferSourceRef.current.disconnect();
+      } catch {
+        // Abaikan jika source sudah berhenti
+      }
+      activeBufferSourceRef.current = null;
+    }
     if (audioPlayerRef.current) {
       try {
         audioPlayerRef.current.onended = null;
@@ -454,6 +607,14 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
         // Abaikan
       }
       sourceNodeRef.current = null;
+    }
+    if (aiGainNodeRef.current) {
+      try {
+        aiGainNodeRef.current.disconnect();
+      } catch {
+        // Abaikan
+      }
+      aiGainNodeRef.current = null;
     }
     analyserRef.current = null;
 
@@ -541,38 +702,46 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
   const startListeningTurnRef = useRef<() => void>(() => {});
 
   const playAssistantAudio = useCallback(
-    async (audioBase64: string) => {
+    async (
+      audioPayload: string | Uint8Array,
+      options?: { sampleRate?: number; mimeType?: string }
+    ) => {
       if (!isSessionActiveRef.current) return;
 
       stopAudioPlayback();
       setLiveStateSync('SPEAKING');
 
-      try {
-        const objectUrl = base64ToAudioBlobUrl(audioBase64);
-        activeAudioUrlRef.current = objectUrl;
+      const finishSpeakingTurn = () => {
+        if (isSessionActiveRef.current && liveStateRef.current === 'SPEAKING') {
+          startListeningTurnRef.current();
+        }
+      };
 
+      const playViaHtmlAudio = async (srcUrl: string, shouldRevoke: boolean) => {
         let audio = audioPlayerRef.current;
         if (!audio) {
           audio = new Audio();
           audio.preload = 'auto';
           audioPlayerRef.current = audio;
         }
-
-        audio.src = objectUrl;
+        if (shouldRevoke) {
+          activeAudioUrlRef.current = srcUrl;
+        }
+        audio.muted = isAiAudioMutedRef.current;
+        audio.volume = isAiAudioMutedRef.current ? 0 : 1;
+        audio.src = srcUrl;
 
         audio.onended = () => {
-          if (activeAudioUrlRef.current === objectUrl) {
-            URL.revokeObjectURL(objectUrl);
+          if (shouldRevoke && activeAudioUrlRef.current === srcUrl) {
+            URL.revokeObjectURL(srcUrl);
             activeAudioUrlRef.current = null;
           }
-          if (isSessionActiveRef.current && liveStateRef.current === 'SPEAKING') {
-            startListeningTurnRef.current();
-          }
+          finishSpeakingTurn();
         };
 
         audio.onerror = () => {
-          if (activeAudioUrlRef.current === objectUrl) {
-            URL.revokeObjectURL(objectUrl);
+          if (shouldRevoke && activeAudioUrlRef.current === srcUrl) {
+            URL.revokeObjectURL(srcUrl);
             activeAudioUrlRef.current = null;
           }
           if (isSessionActiveRef.current) {
@@ -582,6 +751,118 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
         };
 
         await audio.play();
+      };
+
+      try {
+        // Jika server mengembalikan URL langsung (https:// atau http://)
+        if (typeof audioPayload === 'string' && /^https?:\/\//i.test(audioPayload.trim())) {
+          await playViaHtmlAudio(audioPayload.trim(), false);
+          return;
+        }
+
+        let audioBytes: Uint8Array;
+        let detectedMime = (options?.mimeType || '').toLowerCase();
+        let sampleRateHint = options?.sampleRate;
+
+        if (typeof audioPayload === 'string') {
+          const decoded = normalizeAndDecodeBase64(audioPayload);
+          audioBytes = decoded.bytes;
+          if (!detectedMime) detectedMime = decoded.mimeType;
+          if (!sampleRateHint && decoded.sampleRate) sampleRateHint = decoded.sampleRate;
+        } else {
+          audioBytes = audioPayload;
+          if (!detectedMime) detectedMime = detectContainerMime(audioBytes);
+        }
+
+        if (!audioBytes || audioBytes.byteLength === 0) {
+          throw new Error('Data audio balasan kosong.');
+        }
+
+        const effectiveRate = sampleRateHint && sampleRateHint > 0 ? sampleRateHint : 24000;
+        const containerMime = detectContainerMime(audioBytes);
+        const isExplicitRawPcm =
+          !containerMime &&
+          (detectedMime.includes('pcm') ||
+            detectedMime.includes('l16') ||
+            detectedMime.includes('raw'));
+
+        // Pastikan AudioContext siap & sudah di-resume agar pemutaran bebas blokir autoplay
+        let audioCtx = audioContextRef.current;
+        if (!audioCtx || audioCtx.state === 'closed') {
+          const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+          audioCtx = new AudioCtx();
+          audioContextRef.current = audioCtx;
+        }
+        if (audioCtx.state === 'suspended') {
+          await audioCtx.resume();
+        }
+        if (!aiGainNodeRef.current) {
+          const gainNode = audioCtx.createGain();
+          gainNode.gain.value = isAiAudioMutedRef.current ? 0 : 1;
+          gainNode.connect(audioCtx.destination);
+          aiGainNodeRef.current = gainNode;
+        } else {
+          aiGainNodeRef.current.gain.setValueAtTime(
+            isAiAudioMutedRef.current ? 0 : 1,
+            audioCtx.currentTime
+          );
+        }
+
+        let decodedBuffer: AudioBuffer | null = null;
+        if (!isExplicitRawPcm) {
+          try {
+            const copy = audioBytes.slice().buffer;
+            decodedBuffer = await audioCtx.decodeAudioData(copy);
+          } catch {
+            // Coba bungkus sebagai WAV PCM16 jika ternyata raw PCM tanpa header
+            try {
+              const wavBytes = wrapPcm16ToWavBytes(audioBytes, effectiveRate, 1);
+              decodedBuffer = await audioCtx.decodeAudioData(wavBytes.slice().buffer);
+              audioBytes = wavBytes;
+              detectedMime = 'audio/wav';
+            } catch {
+              // Fallback terakhir: konstruksi AudioBuffer langsung dari Int16 PCM
+              if (!containerMime && audioBytes.byteLength >= 64) {
+                decodedBuffer = createAudioBufferFromPcm16(audioCtx, audioBytes, effectiveRate);
+              }
+            }
+          }
+        } else {
+          const wavBytes = wrapPcm16ToWavBytes(audioBytes, effectiveRate, 1);
+          try {
+            decodedBuffer = await audioCtx.decodeAudioData(wavBytes.slice().buffer);
+          } catch {
+            decodedBuffer = createAudioBufferFromPcm16(audioCtx, audioBytes, effectiveRate);
+          }
+        }
+
+        if (decodedBuffer) {
+          if (!isSessionActiveRef.current) return;
+          const bufferSource = audioCtx.createBufferSource();
+          bufferSource.buffer = decodedBuffer;
+          bufferSource.connect(aiGainNodeRef.current);
+          activeBufferSourceRef.current = bufferSource;
+
+          bufferSource.onended = () => {
+            if (activeBufferSourceRef.current === bufferSource) {
+              activeBufferSourceRef.current = null;
+            }
+            finishSpeakingTurn();
+          };
+
+          bufferSource.start(0);
+          return;
+        }
+
+        // Fallback ke HTMLAudioElement jika decodeAudioData tidak tersedia untuk codec tertentu
+        const fallbackBytes =
+          containerMime || !isExplicitRawPcm
+            ? audioBytes
+            : wrapPcm16ToWavBytes(audioBytes, effectiveRate, 1);
+        const fallbackMime = containerMime || detectedMime || 'audio/mpeg';
+        const blob = new Blob([fallbackBytes], { type: fallbackMime });
+        const objectUrl = URL.createObjectURL(blob);
+        await playViaHtmlAudio(objectUrl, true);
       } catch (playErr: any) {
         const errMsg = playErr?.message || 'Pemutaran audio diblokir oleh browser.';
         setErrorMessage(`Audio balasan tidak dapat diputar: ${errMsg}`);
@@ -652,6 +933,25 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
           signal: controller.signal,
         });
 
+        const contentType = (response.headers.get('content-type') || '').toLowerCase();
+
+        // Jika Edge Function mengembalikan audio biner langsung
+        if (contentType.startsWith('audio/') || contentType.includes('application/octet-stream')) {
+          if (!response.ok) {
+            throw new Error(`Edge Function bluefox-tts mengembalikan status HTTP ${response.status}.`);
+          }
+          const arrayBuf = await response.arrayBuffer();
+          if (!isSessionActiveRef.current) return;
+          if (arrayBuf.byteLength > 0) {
+            await playAssistantAudio(new Uint8Array(arrayBuf), { mimeType: contentType });
+            return;
+          }
+          if (isSessionActiveRef.current) {
+            startListeningTurnRef.current();
+          }
+          return;
+        }
+
         const rawText = await response.text();
         let data: any = {};
         try {
@@ -677,7 +977,26 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
 
         const transcriptText = typeof data?.transcript === 'string' ? data.transcript.trim() : '';
         const replyText = typeof data?.response_text === 'string' ? data.response_text.trim() : '';
-        const audioBase64 = typeof data?.audio_base64 === 'string' ? data.audio_base64.trim() : '';
+
+        const rawAudioCandidate =
+          data?.audio_base64 ??
+          data?.audioBase64 ??
+          data?.tts_audio ??
+          data?.audio_data ??
+          (typeof data?.audio === 'string'
+            ? data.audio
+            : data?.audio?.data || data?.audio?.base64) ??
+          data?.audio_url ??
+          data?.audioUrl ??
+          '';
+
+        const audioPayload = typeof rawAudioCandidate === 'string' ? rawAudioCandidate.trim() : '';
+        const sampleRateHint = Number(
+          data?.sample_rate || data?.sampleRate || data?.audio?.sample_rate || 0
+        );
+        const mimeHint = String(
+          data?.audio_mime || data?.mime_type || data?.audio_format || data?.format || ''
+        );
 
         if (transcriptText || replyText) {
           const nowTs = Date.now();
@@ -703,10 +1022,13 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
           });
         }
 
-        if (audioBase64) {
-          await playAssistantAudio(audioBase64);
+        if (audioPayload) {
+          await playAssistantAudio(audioPayload, {
+            sampleRate: Number.isFinite(sampleRateHint) && sampleRateHint > 0 ? sampleRateHint : undefined,
+            mimeType: mimeHint || undefined,
+          });
         } else {
-          // Jika Edge Function tidak mengembalikan audio_base64 (misal tidak ada suara terdeteksi), kembali ke LISTENING
+          // Jika Edge Function tidak mengembalikan audio, kembali ke LISTENING
           if (!transcriptText && !replyText) {
             setErrorMessage('Suara tidak terdengar jelas. Silakan bicara kembali.');
           }
@@ -901,13 +1223,37 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
       analyser.smoothingTimeConstant = 0.78;
       source.connect(analyser);
 
+      const gainNode = audioCtx.createGain();
+      gainNode.gain.value = isAiAudioMutedRef.current ? 0 : 1;
+      gainNode.connect(audioCtx.destination);
+
       audioContextRef.current = audioCtx;
       sourceNodeRef.current = source;
       analyserRef.current = analyser;
+      aiGainNodeRef.current = gainNode;
 
-      // Unlock elemen Audio pada gesture klik pengguna agar pemutaran balasan lancar di Android/iOS
+      // Unlock elemen Audio pada gesture klik pengguna agar pemutaran fallback lancar di Android/iOS
       if (!audioPlayerRef.current) {
         audioPlayerRef.current = new Audio();
+      }
+      try {
+        const unlockAudio = audioPlayerRef.current;
+        unlockAudio.muted = true;
+        unlockAudio.src = SILENT_WAV_DATA_URI;
+        const unlockPromise = unlockAudio.play();
+        if (unlockPromise && typeof unlockPromise.then === 'function') {
+          unlockPromise
+            .then(() => {
+              unlockAudio.pause();
+              unlockAudio.currentTime = 0;
+              unlockAudio.muted = isAiAudioMutedRef.current;
+            })
+            .catch(() => {
+              unlockAudio.muted = isAiAudioMutedRef.current;
+            });
+        }
+      } catch {
+        // Abaikan jika browser tidak mengizinkan silent unlock
       }
 
       // 3. Catat sesi baru ke tabel bluefox-senssion melalui Edge Function bluefox-tts
@@ -1008,7 +1354,7 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
     }
   };
 
-  // Interupsi (Barge-in) atau kirim rekaman lebih cepat saat menekan Orb
+  // Klik Orb: mulai sesi, kirim suara, atau matikan/nyalakan speaker AI saat berbicara
   const handleOrbClick = () => {
     if (liveState === 'IDLE') {
       handleStartLiveSession();
@@ -1016,9 +1362,8 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
     }
 
     if (liveState === 'SPEAKING') {
-      // Barge-in: hentikan audio balasan langsung dan kembali ke LISTENING
-      stopAudioPlayback();
-      startListeningTurn();
+      // Matikan atau nyalakan kembali suara AI tanpa menghentikan percakapan
+      setIsAiAudioMuted((prev) => !prev);
       return;
     }
 
@@ -1037,10 +1382,18 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
     }
   };
 
+  // Interupsi (Barge-in) opsional lewat tombol terpisah saat AI sedang berbicara
+  const handleInterruptSpeaking = () => {
+    if (liveState !== 'SPEAKING') return;
+    stopAudioPlayback();
+    startListeningTurn();
+  };
+
   const handleEndCall = async () => {
     const activeSid = sessionIdRef.current;
     isSessionActiveRef.current = false;
     releaseMediaResources();
+    setIsAiAudioMuted(false);
     setLiveStateSync('IDLE');
     sessionIdRef.current = null;
     setSessionId(null);
@@ -1060,7 +1413,9 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
     liveState === 'LISTENING'
       ? 1 + audioLevel * 0.34
       : liveState === 'SPEAKING'
-      ? 1 + audioLevel * 0.24
+      ? isAiAudioMuted
+        ? 1
+        : 1 + audioLevel * 0.24
       : liveState === 'PROCESSING'
       ? 0.96
       : 1;
@@ -1076,6 +1431,8 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
         : 'Mendengarkan...'
       : liveState === 'PROCESSING'
       ? processingSubStatus
+      : isAiAudioMuted
+      ? 'Suara AI Dimatikan'
       : 'Bluefox Sedang Berbicara';
 
   const stateHint =
@@ -1089,7 +1446,9 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
         : 'Bicara secara alami, jeda 1.5 detik akan mengirim otomatis'
       : liveState === 'PROCESSING'
       ? 'Memproses STT, Agnes 2.5, dan suara di Supabase'
-      : 'Ketuk Orb kapan saja untuk menyela dan berbicara';
+      : isAiAudioMuted
+      ? 'Ketuk Orb untuk menyalakan kembali suara AI'
+      : 'Ketuk Orb untuk mematikan suara AI, atau sela di bawah';
 
   const activeVoiceOption = voiceOptions.find((v) => v.id === selectedVoiceId) || voiceOptions[0];
 
@@ -1129,7 +1488,7 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
             liveState === 'IDLE' && 'bg-blue-600/15',
             liveState === 'LISTENING' && (voiceActive ? 'bg-sky-500/25' : 'bg-blue-500/20'),
             liveState === 'PROCESSING' && 'bg-indigo-500/25',
-            liveState === 'SPEAKING' && 'bg-cyan-400/25'
+            liveState === 'SPEAKING' && (isAiAudioMuted ? 'bg-slate-500/15' : 'bg-cyan-400/25')
           )}
         />
       </div>
@@ -1216,8 +1575,9 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
       <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-5 py-4 overflow-hidden">
         {/* Voice Visualizer Orb */}
         <div className="relative flex items-center justify-center my-2 sm:my-4">
-          {/* Gelombang ekspansi saat LISTENING atau SPEAKING */}
-          {(liveState === 'SPEAKING' || (liveState === 'LISTENING' && voiceActive)) && (
+          {/* Gelombang ekspansi saat LISTENING atau SPEAKING (tidak dibisukan) */}
+          {((liveState === 'SPEAKING' && !isAiAudioMuted) ||
+            (liveState === 'LISTENING' && voiceActive)) && (
             <>
               <span
                 className={cn(
@@ -1276,7 +1636,9 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
               liveState === 'IDLE'
                 ? 'Mulai panggilan Bluefox Live'
                 : liveState === 'SPEAKING'
-                ? 'Sela pembicaraan Bluefox'
+                ? isAiAudioMuted
+                  ? 'Nyalakan suara Bluefox'
+                  : 'Matikan suara Bluefox'
                 : liveState === 'LISTENING'
                 ? 'Kirim suara sekarang'
                 : 'Sedang memproses'
@@ -1303,7 +1665,9 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
                 liveState === 'PROCESSING' &&
                   'bg-gradient-to-br from-indigo-500/40 via-violet-700/35 to-slate-900/65 border-indigo-300/45 shadow-[0_0_55px_rgba(129,140,248,0.38)]',
                 liveState === 'SPEAKING' &&
-                  'bg-gradient-to-br from-cyan-400/45 via-blue-500/45 to-indigo-700/55 border-cyan-300/65 shadow-[0_0_75px_rgba(34,211,238,0.5)]'
+                  (isAiAudioMuted
+                    ? 'bg-gradient-to-br from-slate-700/45 via-slate-800/55 to-slate-950/70 border-slate-400/35 shadow-[0_0_30px_rgba(148,163,184,0.2)]'
+                    : 'bg-gradient-to-br from-cyan-400/45 via-blue-500/45 to-indigo-700/55 border-cyan-300/65 shadow-[0_0_75px_rgba(34,211,238,0.5)]')
               )}
             />
 
@@ -1317,13 +1681,20 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
                     ? 'bg-gradient-to-tr from-slate-700/80 to-slate-600/80'
                     : 'bg-gradient-to-tr from-sky-500/90 to-blue-600/85'),
                 liveState === 'PROCESSING' && 'bg-gradient-to-tr from-indigo-600/85 to-purple-600/80',
-                liveState === 'SPEAKING' && 'bg-gradient-to-tr from-cyan-400/90 to-blue-500/90'
+                liveState === 'SPEAKING' &&
+                  (isAiAudioMuted
+                    ? 'bg-gradient-to-tr from-slate-700/85 to-slate-600/85'
+                    : 'bg-gradient-to-tr from-cyan-400/90 to-blue-500/90')
               )}
             >
               {isStartingSession || liveState === 'PROCESSING' ? (
                 <Loader2 className="w-8 h-8 sm:w-9 sm:h-9 text-white animate-spin" />
               ) : liveState === 'SPEAKING' ? (
-                <Volume2 className="w-8 h-8 sm:w-9 sm:h-9 text-white" />
+                isAiAudioMuted ? (
+                  <VolumeX className="w-8 h-8 sm:w-9 sm:h-9 text-slate-200" />
+                ) : (
+                  <Volume2 className="w-8 h-8 sm:w-9 sm:h-9 text-white" />
+                )
               ) : isMuted && liveState === 'LISTENING' ? (
                 <MicOff className="w-8 h-8 sm:w-9 sm:h-9 text-slate-200" />
               ) : (
@@ -1341,6 +1712,18 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
           <p className="mt-1.5 text-xs sm:text-sm text-slate-300/75 leading-relaxed">
             {stateHint}
           </p>
+
+          {/* Tombol Sela & Bicara opsional saat AI berbicara */}
+          {liveState === 'SPEAKING' && (
+            <button
+              type="button"
+              onClick={handleInterruptSpeaking}
+              className="mt-3.5 inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-medium text-slate-100 transition-all cursor-pointer active:scale-95"
+            >
+              <Mic size={14} className="text-sky-300" />
+              <span>Sela & Bicara</span>
+            </button>
+          )}
 
           {/* Indikator progres jeda diam VAD 1.5 detik */}
           {liveState === 'LISTENING' && silenceProgress > 0.05 && !isMuted && (
