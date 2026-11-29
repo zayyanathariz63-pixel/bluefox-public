@@ -103,6 +103,7 @@ export function ChatInput({
 
   const isBlueRilis = currentStyle === 'blue_rilis';
   const isMotionAdmin = isUserAdmin(user);
+  const canShowBluefoxLive = Boolean(onOpenBluefoxLive && isUserAdmin(user));
 
   // KEBUTUHAN 4 & 5: Auto-recovery jika refresh cepat setelah send atau draft < 15 menit
   const [input, setInput] = useState<string>(() => {
@@ -2272,8 +2273,8 @@ export function ChatInput({
                     className={cn(
                       "w-full max-h-[150px] sm:max-h-[200px] bg-transparent resize-none px-2 py-3.5 sm:py-4 focus:outline-none focus:ring-0 border-none m-0 text-[15px] sm:text-base leading-relaxed overflow-y-auto",
                       showMotionModelPicker
-                        ? (onOpenBluefoxLive ? "pr-52 sm:pr-64" : "pr-44 sm:pr-56")
-                        : (onOpenBluefoxLive ? "pr-28 sm:pr-32" : "pr-20 sm:pr-24"),
+                        ? (canShowBluefoxLive ? "pr-52 sm:pr-64" : "pr-44 sm:pr-56")
+                        : (canShowBluefoxLive ? "pr-28 sm:pr-32" : "pr-20 sm:pr-24"),
                       isBlueRilis ? "text-white placeholder:text-slate-400/80" : "text-slate-800 placeholder:text-slate-400"
                     )}
                     rows={1}
@@ -2330,7 +2331,7 @@ export function ChatInput({
                   <Mic className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
                 </button>
 
-                {onOpenBluefoxLive && (
+                {canShowBluefoxLive && (
                   <button
                     type="button"
                     onClick={onOpenBluefoxLive}

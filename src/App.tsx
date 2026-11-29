@@ -650,6 +650,7 @@ export default function App() {
   const [user, setUser] = useState<any>(null);
   const [userTier, setUserTier] = useState<string>('Loading...');
   const roleBadge = getUserRoleBadge(user);
+  const isAdminBadge = roleBadge === 'admin';
   const isCoAdmin = isUserCoAdmin(user);
   const hasNoLimit = isDevMode || hasUnlimitedQuotaAccess(user);
   // Validasi limit: Sumber kebenaran utama adalah tabel public.user_limits di database Supabase.
@@ -1007,6 +1008,68 @@ export default function App() {
       console.warn("Gagal sinkronisasi sesi dari Supabase:", err);
     }
   }, []);
+
+  // Pastikan Bluefox Live tidak terbuka untuk akun non-admin / non-badge
+  useEffect(() => {
+    if (!isAdminBadge && isBluefoxLiveOpen) {
+      setIsBluefoxLiveOpen(false);
+    }
+  }, [isAdminBadge, isBluefoxLiveOpen]);
+
+  // Sinkronkan sesi & pesan dari Mode Live ke tampilan Chat Biasa (session_bluefox & message_bluefox)
+  const handleSyncLiveSessionToChat = useCallback(
+    async (targetSessionId: string) => {
+      if (!targetSessionId) return;
+      try {
+        setCurrentSessionId(targetSessionId);
+        setSupabaseSessionId(targetSessionId);
+        try {
+          localStorage.setItem('tmpa_last_active_session_id', targetSessionId);
+        } catch {}
+
+        const [dbSessions, dbMsgs] = await Promise.all([
+          fetchUserSessions(),
+          openChatRoom(targetSessionId),
+        ]);
+        const hydratedMessages = parseBluefoxMessages(dbMsgs);
+        setMessages(hydratedMessages);
+
+        setChatSessions((prev) => {
+          const pinnedMap = new Map(prev.filter((p) => p.isPinned).map((p) => [p.id, true]));
+          const prevMessagesMap = new Map(prev.map((p) => [p.id, p.messages || []]));
+          const formatted: ChatSession[] = (dbSessions || []).map((s: any) => ({
+            id: s.id,
+            title: s.title || 'Percakapan',
+            messages:
+              s.id === targetSessionId
+                ? hydratedMessages
+                : prevMessagesMap.get(s.id) || [],
+            updatedAt: s.updated_at ? new Date(s.updated_at).getTime() : Date.now(),
+            model: 'agnes-2.5-flash',
+            isPinned: pinnedMap.has(s.id),
+          }));
+
+          if (!formatted.some((s) => s.id === targetSessionId)) {
+            formatted.unshift({
+              id: targetSessionId,
+              title: hydratedMessages.find((m) => m.role === 'user')?.text.slice(0, 45) || 'Live Voice',
+              messages: hydratedMessages,
+              updatedAt: Date.now(),
+              model: 'agnes-2.5-flash',
+              isPinned: pinnedMap.has(targetSessionId),
+            });
+          }
+
+          const sorted = sortSessions(formatted);
+          safeSaveSessionsToLocal(sorted);
+          return sorted;
+        });
+      } catch (err) {
+        console.warn('Gagal menyinkronkan sesi Live ke chat biasa:', err);
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     initTheme();
@@ -3999,7 +4062,7 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
               disabled={isUsageLimitReached}
               onOpenMotionManual={() => setIsMotionManualModalOpen(true)}
               onOpenMotionPanel={() => setIsMotionPanelOpen(true)}
-              onOpenBluefoxLive={() => setIsBluefoxLiveOpen(true)}
+              onOpenBluefoxLive={isAdminBadge ? () => setIsBluefoxLiveOpen(true) : undefined}
               appStyle={appStyle}
               user={user}
               sessionId={currentSessionId || undefined}
@@ -5343,13 +5406,25 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
         onComplete={() => setActiveHalloweenEasterEgg(null)}
       />
 
-      {/* Mode Percakapan Suara Real-Time: Bluefox Live */}
-      <BluefoxLiveModal
-        isOpen={isBluefoxLiveOpen}
-        onClose={() => setIsBluefoxLiveOpen(false)}
-        userId={user?.id}
-        userName={user?.name}
-      />
+      {/* Mode Percakapan Suara Real-Time: Bluefox Live (Khusus Badge Admin) */}
+      {isAdminBadge && (
+        <BluefoxLiveModal
+          isOpen={isBluefoxLiveOpen}
+          onClose={() => setIsBluefoxLiveOpen(false)}
+          userId={user?.id}
+          userName={user?.name}
+          activeSessionId={currentSessionId}
+          onSessionChange={(sid) => {
+            if (!sid) return;
+            setCurrentSessionId(sid);
+            setSupabaseSessionId(sid);
+            try {
+              localStorage.setItem('tmpa_last_active_session_id', sid);
+            } catch {}
+          }}
+          onSyncMessages={handleSyncLiveSessionToChat}
+        />
+      )}
     </div>
       )}
     </>
