@@ -270,21 +270,21 @@ export default function App() {
   const [selectedModel, setSelectedModel] = useState<SupportedModel>(() => {
     try {
       const saved = localStorage.getItem('tmpa_selected_model');
-      if (saved === 'agnes-3.0-flash' || saved === 'agnes-2.5-flash' || saved === 'glm-4.7-flash') {
+      if (saved === 'agnes-2.5-flash' || saved === 'glm-4.7-flash') {
         return saved as SupportedModel;
       }
-      // Migrasi model lama ke lineup baru:
-      if (saved === 'agnes-2.5-flash' || saved === 'agnes-2.0-flash' || saved === 'bluefox_pro' || saved === 'bluefox-pro' || saved === 'pro') {
-        return 'agnes-3.0-flash';
+      // Agnes 3.0 sementara dikunci karena eror di provider Neosantara -> fallback ke agnes-2.5-flash
+      if (saved === 'agnes-3.0-flash' || saved === 'agnes-2.0-flash' || saved === 'bluefox_pro' || saved === 'bluefox-pro' || saved === 'pro') {
+        return 'agnes-2.5-flash';
       }
       if (saved === 'tencent-hy3-free' || saved === 'bluefox_standard' || saved === 'bluefox-standard' || saved === 'tmpa_v1' || saved === 'jev' || saved === 'standard') {
         return 'agnes-2.5-flash';
       }
-      if (saved === 'deepseek-v4.1-flash-free' || saved === 'laguna-s-2.1' || saved === 'bluefox_dilo' || saved === 'bluefox-dilo' || saved === 'dilo' || saved === 'longcat-2.0-free' || saved === 'glm-4.7-flash') {
+      if (saved === 'deepseek-v4.1-flash-free' || saved === 'laguna-s-2.1' || saved === 'bluefox_dilo' || saved === 'bluefox-dilo' || saved === 'dilo' || saved === 'longcat-2.0-free') {
         return 'glm-4.7-flash';
       }
     } catch {}
-    return 'agnes-3.0-flash';
+    return 'agnes-2.5-flash';
   });
   const [isVisionActive, setIsVisionActive] = useState<boolean>(() => {
     try {
@@ -310,9 +310,11 @@ export default function App() {
   const [isMotionFinalizing, setIsMotionFinalizing] = useState<boolean>(false);
   const [selectedMotionModel, setSelectedMotionModel] = useState<string>(() => {
     try {
-      return localStorage.getItem('tmpa_motion_model') || 'agnes-3.0-flash';
+      const saved = localStorage.getItem('tmpa_motion_model');
+      if (!saved || saved === 'agnes-3.0-flash') return 'agnes-2.5-flash';
+      return saved;
     } catch {
-      return 'agnes-3.0-flash';
+      return 'agnes-2.5-flash';
     }
   });
   const motionFinalizeResolverRef = useRef<(() => void) | null>(null);
@@ -387,9 +389,10 @@ export default function App() {
 
   const handleEnableVision = () => {
     setIsVisionActive(true);
-    setSelectedModel('agnes-3.0-flash');
+    setSelectedModel('agnes-2.5-flash');
     try {
       localStorage.setItem('tmpa_vision_active', 'true');
+      localStorage.setItem('tmpa_selected_model', 'agnes-2.5-flash');
     } catch {}
     setIsVisionSelectorOpen(false);
   };
@@ -403,8 +406,13 @@ export default function App() {
   };
 
   const handleSelectModel = (modelId: SupportedModel) => {
-    if (isVisionActive && modelId !== 'agnes-3.0-flash') {
-      setVisionLockedNotice("Mode Vision sedang aktif: Model dikunci ke Bluefox Pro (agnes-3.0-flash). Nonaktifkan Vision di menu Vision jika ingin memilih model lain.");
+    if (modelId === 'agnes-3.0-flash') {
+      setVisionLockedNotice("Model Bluefox Pro (agnes-3.0-flash) sedang dikunci sementara karena error pada provider Neosantara. Gunakan Bluefox Standard (agnes-2.5-flash) atau Bluefox Dilo.");
+      setTimeout(() => setVisionLockedNotice(null), 4500);
+      return;
+    }
+    if (isVisionActive && modelId !== 'agnes-2.5-flash') {
+      setVisionLockedNotice("Mode Vision sedang aktif: Model dikunci ke Bluefox Standard (agnes-2.5-flash). Nonaktifkan Vision di menu Vision jika ingin memilih model lain.");
       setTimeout(() => setVisionLockedNotice(null), 4000);
       return;
     }
@@ -937,7 +945,7 @@ export default function App() {
     if (session && session.messages && session.messages.length > 0) {
       setMessages(session.messages);
       if (session.model) {
-        setSelectedModel(session.model as any);
+        setSelectedModel(session.model === 'agnes-3.0-flash' ? 'agnes-2.5-flash' : (session.model as any));
       }
     } else {
       setMessages([]);
@@ -952,7 +960,7 @@ export default function App() {
           title: session?.title || 'Percakapan',
           messages: session?.messages || [],
           updatedAt: Date.now(),
-          model: (session?.model as any) || 'agnes-3.0-flash',
+          model: session?.model === 'agnes-3.0-flash' ? 'agnes-2.5-flash' : ((session?.model as any) || 'agnes-2.5-flash'),
           isPinned: false
         },
         ...prev
@@ -970,7 +978,7 @@ export default function App() {
           title: s.title || 'Percakapan',
           messages: [],
           updatedAt: s.updated_at ? new Date(s.updated_at).getTime() : Date.now(),
-          model: 'agnes-3.0-flash',
+          model: 'agnes-2.5-flash',
           isPinned: false
         }));
 
@@ -2414,8 +2422,8 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
         activeUserId = authData?.user?.id;
       }
 
-      // 3 model bawaan Bluefox (Bluefox Pro, Bluefox Standard, Bluefox Dilo)
-      const currentModelName = (selectedModel || 'agnes-3.0-flash').trim();
+      // 3 model bawaan Bluefox (Bluefox Standard default, Bluefox Dilo, Bluefox Pro terkunci)
+      const currentModelName = (selectedModel === 'agnes-3.0-flash' ? 'agnes-2.5-flash' : (selectedModel || 'agnes-2.5-flash')).trim();
       const isBluefoxNative = true;
 
       // Filter gambar nyata (WebP, PNG, GIF, JPG/JPEG, termasuk seluruh frame video tanpa batas) untuk vision
@@ -2466,10 +2474,10 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
         } catch {}
       }
 
-      // Vision terkunci ke Bluefox Pro (agnes-3.0-flash) tanpa fallback
+      // Vision dipindahkan dan dikunci ke Bluefox Standard (agnes-2.5-flash)
       const currentEffectiveModel = isVisionNow 
-        ? 'agnes-3.0-flash' 
-        : selectedModel;
+        ? 'agnes-2.5-flash' 
+        : (selectedModel === 'agnes-3.0-flash' ? 'agnes-2.5-flash' : selectedModel);
 
       // =========================================================================
       // B. PENGECEKAN LIMIT KLIEN: CEK LANGSUNG KE TABEL public.user_limits DI SUPABASE
@@ -2775,20 +2783,17 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
       //    - agnes-2.5-flash (Bluefox Standard)
       //    - glm-4.7-flash (Bluefox Dilo)
       // =========================================================================
-      // Ambil nama model yang dipilih user
-      const rawChosenName = (currentEffectiveModel || selectedModel || 'agnes-3.0-flash').trim();
+      // Ambil nama model yang dipilih user (agnes-3.0-flash dikunci -> fallback ke agnes-2.5-flash)
+      const rawChosenName = (currentEffectiveModel || (selectedModel === 'agnes-3.0-flash' ? 'agnes-2.5-flash' : selectedModel) || 'agnes-2.5-flash').trim();
 
-      // Cek kecocokan terhadap 3 model bawaan Bluefox
-      const isProMatch = 
-        rawChosenName === 'agnes-3.0-flash' || 
-        rawChosenName === 'bluefox_pro' || 
-        rawChosenName === 'bluefox-pro' ||
-        (selectedModel as string) === 'agnes-3.0-flash';
-
+      // Cek kecocokan terhadap model aktif Bluefox
       const isStandardMatch = 
         rawChosenName === 'agnes-2.5-flash' || 
+        rawChosenName === 'agnes-3.0-flash' ||
         rawChosenName === 'bluefox_standard' || 
         rawChosenName === 'bluefox-standard' || 
+        rawChosenName === 'bluefox_pro' ||
+        rawChosenName === 'bluefox-pro' ||
         rawChosenName === 'tencent-hy3-free' || 
         rawChosenName === 'jev' || 
         rawChosenName === 'tmpa_v1' ||
@@ -2813,13 +2818,11 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
         ? (customInstruction ? `${customInstruction}\n\n${BLUEFOX_MOTION_SYSTEM_PROMPT}` : BLUEFOX_MOTION_SYSTEM_PROMPT)
         : (customInstruction || "");
 
-      let internalModelId = 'agnes-3.0-flash';
-      if (isDiloMatch) {
+      let internalModelId = 'agnes-2.5-flash';
+      if (isDiloMatch && !isVisionNow) {
         internalModelId = 'glm-4.7-flash';
-      } else if (isStandardMatch) {
-        internalModelId = 'agnes-2.5-flash';
       } else {
-        internalModelId = 'agnes-3.0-flash';
+        internalModelId = 'agnes-2.5-flash';
       }
 
       const effectiveEffort = getSmartSelectEffort(internalModelId, smartSelectLevel);
@@ -2840,14 +2843,14 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
         model_id: internalModelId,
         modelId: internalModelId,
         id_model: internalModelId,
-        selected_model: selectedModel,
-        selected_model_id: selectedModel,
-        selectedModel: selectedModel,
-        raw_model: currentEffectiveModel || selectedModel,
-        raw_model_id: currentEffectiveModel || selectedModel,
+        selected_model: internalModelId,
+        selected_model_id: internalModelId,
+        selectedModel: internalModelId,
+        raw_model: currentEffectiveModel || internalModelId,
+        raw_model_id: currentEffectiveModel || internalModelId,
         resolved_model: internalModelId,
         resolvedModel: internalModelId,
-        model_name: getModelDisplayName(selectedModel),
+        model_name: getModelDisplayName(internalModelId),
         is_vision: isVisionNow,
         isVision: isVisionNow,
         reasoning_mode: smartSelectLevel === 'high' || smartSelectLevel === 'max' ? 'penalaran' : 'standar',
@@ -2865,6 +2868,35 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
       };
 
       if (onlyImageUrl) {
+        // Format standar + format multimodal OpenAI/Neosantara resmi untuk agnes-2.5-flash Vision:
+        // content: [{ type: "text", text }, { type: "image_url", image_url: { url } }]
+        const agnes25ContentParts: Array<
+          | { type: 'text'; text: string }
+          | { type: 'image_url'; image_url: { url: string } }
+        > = [
+          { type: 'text', text: promptToSend },
+          ...collectedImageUrls.map((imgUrl) => ({
+            type: 'image_url' as const,
+            image_url: { url: imgUrl },
+          })),
+        ];
+
+        const visionMessages = [
+          ...formattedHistory.map((h: any) => ({
+            role: h.role,
+            content: h.text || h.content || '',
+          })),
+          {
+            role: 'user',
+            content: agnes25ContentParts,
+          },
+        ];
+
+        chatPayload.vision_format = 'openai_multimodal';
+        chatPayload.content_parts = agnes25ContentParts;
+        chatPayload.multimodal_content = agnes25ContentParts;
+        chatPayload.vision_messages = visionMessages;
+        chatPayload.messages = visionMessages;
         chatPayload.image_url = onlyImageUrl;
         chatPayload.imageUrl = onlyImageUrl;
         chatPayload.image = onlyImageUrl;
@@ -2906,7 +2938,8 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
       let motionMessageId: string | undefined = undefined;
 
       if (isMotionTriggered) {
-        const chosenMotionModel = motionModelOverride || selectedMotionModel || 'agnes-3.0-flash';
+        const rawMotionModel = motionModelOverride || selectedMotionModel || 'agnes-2.5-flash';
+        const chosenMotionModel = rawMotionModel === 'agnes-3.0-flash' ? 'agnes-2.5-flash' : rawMotionModel;
 
         // 1. Simpan pesan user terlebih dahulu ke tabel message_bluefox
         try {
@@ -4430,24 +4463,46 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                 )}
                 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3 md:gap-4">
-                  {/* Bluefox Pro (agnes-3.0-flash) Choice */}
+                  {/* Bluefox Pro (agnes-3.0-flash) Choice - LOCKED due to Neosantara error */}
                   <button 
                     onClick={() => handleSelectModel('agnes-3.0-flash')}
-                    className={`flex flex-col text-left p-4 md:p-5 rounded-2xl border transition-all cursor-pointer relative ${
-                      selectedModel === 'agnes-3.0-flash'
+                    className="flex flex-col text-left p-4 md:p-5 rounded-2xl border border-slate-200 bg-slate-50 opacity-65 cursor-not-allowed transition-all relative"
+                  >
+                    <div className="flex items-center justify-between mb-3.5 md:mb-4">
+                      <div className="w-9 h-9 md:w-10 md:h-10 rounded-xl flex items-center justify-center bg-slate-200 text-slate-500">
+                        <Bot size={18} />
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[10px] text-rose-600 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-full font-semibold flex items-center gap-1">
+                          <Lock size={11} /> Terkunci
+                        </span>
+                      </div>
+                    </div>
+                    <h4 className="font-bold text-slate-700 text-sm md:text-base leading-snug">Bluefox Pro</h4>
+                    <span className="text-[10px] text-slate-500 font-bold tracking-wider uppercase mt-1">power by agnes-3.0-flash</span>
+                    <p className="text-xs text-slate-500 mt-2 leading-relaxed">
+                      Model dikunci sementara karena gangguan pada provider Neosantara. Gunakan Bluefox Standard (agnes-2.5-flash) untuk Vision & chat default.
+                    </p>
+                  </button>
+
+                  {/* Bluefox Standard (agnes-2.5-flash) Choice - DEFAULT & VISION */}
+                  <button 
+                    onClick={() => handleSelectModel('agnes-2.5-flash')}
+                    className={`flex flex-col text-left p-4 md:p-5 rounded-2xl border transition-all relative cursor-pointer ${
+                      selectedModel === 'agnes-2.5-flash'
                         ? 'bg-blue-50/70 border-2 border-blue-600 shadow-sm' 
                         : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50'
                     }`}
                   >
                     <div className="flex items-center justify-between mb-3.5 md:mb-4">
                       <div className={`w-9 h-9 md:w-10 md:h-10 rounded-xl flex items-center justify-center ${
-                        selectedModel === 'agnes-3.0-flash' ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'
+                        selectedModel === 'agnes-2.5-flash' ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'
                       }`}>
-                        <Bot size={18} />
+                        <Cpu size={18} />
                       </div>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1.5 flex-wrap justify-end">
                         {(() => {
-                          const effort = getSmartSelectEffort('agnes-3.0-flash', smartSelectLevel);
+                          const effort = getSmartSelectEffort('agnes-2.5-flash', smartSelectLevel);
                           return (
                             <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1 border ${
                               effort === 'high' ? 'bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-800' :
@@ -4466,55 +4521,10 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                         )}
                       </div>
                     </div>
-                    <h4 className="font-bold text-slate-900 text-sm md:text-base leading-snug">Bluefox Pro</h4>
-                    <span className="text-[10px] text-blue-600 font-bold tracking-wider uppercase mt-1">power by agnes-3.0-flash</span>
-                    <p className="text-xs text-slate-500 mt-2 leading-relaxed">
-                      Model flagship dengan kemampuan vision dan pemrosesan tinggi untuk tugas kompleks dan penalaran mendalam.
-                    </p>
-                  </button>
-
-                  {/* Bluefox Standard (agnes-2.5-flash) Choice */}
-                  <button 
-                    onClick={() => handleSelectModel('agnes-2.5-flash')}
-                    className={`flex flex-col text-left p-4 md:p-5 rounded-2xl border transition-all relative ${
-                      isVisionActive 
-                        ? 'opacity-60 bg-slate-50 border-slate-200 cursor-not-allowed' 
-                        : selectedModel === 'agnes-2.5-flash'
-                          ? 'bg-blue-50/70 border-2 border-blue-600 shadow-sm cursor-pointer' 
-                          : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50 cursor-pointer'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between mb-3.5 md:mb-4">
-                      <div className={`w-9 h-9 md:w-10 md:h-10 rounded-xl flex items-center justify-center ${
-                        selectedModel === 'agnes-2.5-flash' ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'
-                      }`}>
-                        <Cpu size={18} />
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        {(() => {
-                          const effort = getSmartSelectEffort('agnes-2.5-flash', smartSelectLevel);
-                          return (
-                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1 border ${
-                              effort === 'high' ? 'bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-800' :
-                              effort === 'medium' ? 'bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800' :
-                              effort === 'low' ? 'bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800' :
-                              'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-                            }`}>
-                              <Sliders size={10} /> Smart Select: {effort.toUpperCase()}
-                            </span>
-                          );
-                        })()}
-                        {isVisionActive && (
-                          <span className="text-[10px] text-slate-400 font-medium flex items-center gap-1">
-                            <Lock size={11} /> Terkunci
-                          </span>
-                        )}
-                      </div>
-                    </div>
                     <h4 className="font-bold text-slate-900 text-sm md:text-base leading-snug">Bluefox Standard</h4>
-                    <span className="text-[10px] text-blue-600 font-bold tracking-wider uppercase mt-1">power by agnes-2.5-flash</span>
+                    <span className="text-[10px] text-blue-600 font-bold tracking-wider uppercase mt-1">power by agnes-2.5-flash (Default)</span>
                     <p className="text-xs text-slate-500 mt-2 leading-relaxed">
-                      Model standar yang stabil dan serbaguna yang seimbang untuk tugas sehari-hari.
+                      Model default utama dengan kemampuan Vision dan pemrosesan stabil untuk percakapan harian maupun tugas kompleks.
                     </p>
                   </button>
 
@@ -4611,14 +4621,14 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                         </div>
                         <div>
                           <h4 className="font-bold text-slate-900 text-sm md:text-base flex items-center gap-2">
-                            Aktifkan Vision (Bluefox Pro)
+                            Aktifkan Vision (Bluefox Standard)
                             {isVisionActive && (
                               <span className="text-[11px] font-semibold bg-cyan-100 text-cyan-800 border border-cyan-300 px-2 py-0.5 rounded-full">
                                 Sedang Digunakan
                               </span>
                             )}
                           </h4>
-                          <span className="text-[10px] text-cyan-600 font-mono font-medium">model: agnes-3.0-flash (tanpa fallback)</span>
+                          <span className="text-[10px] text-cyan-600 font-mono font-medium">model: agnes-2.5-flash (tanpa fallback)</span>
                         </div>
                       </div>
                       {isVisionActive && (
@@ -4628,7 +4638,7 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                       )}
                     </div>
                     <p className="text-xs text-slate-600 leading-relaxed pl-12">
-                      Mengaktifkan kemampuan analisis visual. Sistem akan otomatis memanggil dan mengunci model ke <strong className="text-cyan-700">Bluefox Pro (agnes-3.0-flash)</strong> tanpa fallback karena pemrosesan gambar & visual didukung oleh model Agnes 3.0 Flash.
+                      Mengaktifkan kemampuan analisis visual. Sistem akan otomatis memanggil dan mengunci model ke <strong className="text-cyan-700">Bluefox Standard (agnes-2.5-flash)</strong> dengan format multimodal Vision resmi Agnes 2.5 Flash.
                     </p>
                   </button>
 
@@ -4765,16 +4775,17 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                           <button
                             type="button"
                             onClick={() => handleSelectModel('agnes-2.5-flash')}
-                            className="text-xs font-semibold px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:border-blue-500 hover:text-blue-600 dark:hover:text-blue-400 transition-all cursor-pointer shadow-2xs"
+                            className="text-xs font-semibold px-3 py-1.5 rounded-xl bg-blue-600 text-white hover:bg-blue-700 transition-all cursor-pointer shadow-xs"
                           >
                             Beralih ke Bluefox Standard (Agnes 2.5: Low, Medium, High)
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleSelectModel('agnes-3.0-flash')}
-                            className="text-xs font-semibold px-3 py-1.5 rounded-xl bg-purple-600 text-white hover:bg-purple-700 transition-all cursor-pointer shadow-xs"
+                            disabled
+                            className="text-xs font-semibold px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-400 cursor-not-allowed inline-flex items-center gap-1.5"
                           >
-                            Beralih ke Bluefox Pro (Agnes 3.0: Low, Medium, High, Max)
+                            <Lock size={12} />
+                            Bluefox Pro (Agnes 3.0 - Terkunci)
                           </button>
                         </div>
                       </div>

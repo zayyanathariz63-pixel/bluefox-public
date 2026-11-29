@@ -2,12 +2,16 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   AudioLines,
+  Check,
+  Globe,
   Loader2,
   MessageSquare,
   Mic,
   MicOff,
   PhoneOff,
+  RefreshCw,
   RotateCcw,
+  SlidersHorizontal,
   Volume2,
   X,
 } from 'lucide-react';
@@ -15,12 +19,19 @@ import { supabase, supabaseKey } from '../lib/supabase';
 import { cn } from '../lib/utils';
 
 export type BluefoxLiveState = 'IDLE' | 'LISTENING' | 'PROCESSING' | 'SPEAKING';
+export type BluefoxLiveLanguage = 'id' | 'en';
 
 export interface BluefoxLiveMessage {
   id: string;
   role: 'user' | 'assistant';
   text: string;
   timestamp: number;
+}
+
+export interface LiveVoiceOption {
+  id: string;
+  label: string;
+  character: string;
 }
 
 interface BluefoxLiveModalProps {
@@ -31,6 +42,23 @@ interface BluefoxLiveModalProps {
 }
 
 const BLUEFOX_TTS_EDGE_URL = 'https://jjlanjshpyklqayjzxyy.supabase.co/functions/v1/bluefox-tts';
+const OPENROUTER_MODELS_URL = 'https://openrouter.ai/api/v1/models';
+const BLUEFOX_LIVE_LLM_MODEL = 'agnes-2.5-flash';
+const BLUEFOX_LIVE_TTS_MODEL = 'heygen/heygen-voice-1-turbo:free';
+
+const DEFAULT_HEYGEN_VOICES: LiveVoiceOption[] = [
+  { id: 'nadine', label: 'Nadine', character: 'Wanita · Hangat & Alami' },
+  { id: 'tabitha', label: 'Tabitha', character: 'Wanita · Ramah & Ekspresif' },
+  { id: 'bram', label: 'Bram', character: 'Pria · Tegas & Jelas' },
+  { id: 'gareth', label: 'Gareth', character: 'Pria · Tenang & Profesional' },
+  { id: 'noelle', label: 'Noelle', character: 'Wanita · Lembut & Ceria' },
+  { id: 'meredith', label: 'Meredith', character: 'Wanita · Artikulasi Jelas' },
+  { id: 'sabrina', label: 'Sabrina', character: 'Wanita · Muda & Energik' },
+  { id: 'lucian', label: 'Lucian', character: 'Pria · Karismatik & Dalam' },
+  { id: 'weston', label: 'Weston', character: 'Pria · Santai & Conversational' },
+  { id: 'vincent', label: 'Vincent', character: 'Pria · Narasi & Berwibawa' },
+];
+
 // Timeout disesuaikan dengan batas wall-clock Supabase Edge Function (150 detik)
 const SUPABASE_EDGE_TIMEOUT_MS = 150_000;
 const SILENCE_DURATION_MS = 1500;
@@ -161,11 +189,36 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
   const [callSeconds, setCallSeconds] = useState<number>(0);
   const [isStartingSession, setIsStartingSession] = useState<boolean>(false);
 
+  // Pilihan Suara Karakter (heygen/heygen-voice-1-turbo:free) & Bahasa (Indonesia / Inggris)
+  const [selectedVoiceId, setSelectedVoiceId] = useState<string>(() => {
+    try {
+      return localStorage.getItem('bluefox_live_voice_id') || 'nadine';
+    } catch {
+      return 'nadine';
+    }
+  });
+  const [selectedLanguage, setSelectedLanguage] = useState<BluefoxLiveLanguage>(() => {
+    try {
+      const saved = localStorage.getItem('bluefox_live_language');
+      return saved === 'en' ? 'en' : 'id';
+    } catch {
+      return 'id';
+    }
+  });
+  const [voiceOptions, setVoiceOptions] = useState<LiveVoiceOption[]>(DEFAULT_HEYGEN_VOICES);
+  const [openRouterTtsModelId, setOpenRouterTtsModelId] = useState<string>(BLUEFOX_LIVE_TTS_MODEL);
+  const [openRouterCatalogStatus, setOpenRouterCatalogStatus] = useState<'idle' | 'loading' | 'loaded' | 'error'>('idle');
+  const [openRouterModelSummary, setOpenRouterModelSummary] = useState<string>('');
+  const [isVoiceSettingsOpen, setIsVoiceSettingsOpen] = useState<boolean>(false);
+
   // Refs untuk mencegah stale closure di callback Web Audio / MediaRecorder / Audio
   const liveStateRef = useRef<BluefoxLiveState>('IDLE');
   const sessionIdRef = useRef<string | null>(null);
   const isSessionActiveRef = useRef<boolean>(false);
   const isMutedRef = useRef<boolean>(false);
+  const selectedVoiceRef = useRef<string>(selectedVoiceId);
+  const selectedLanguageRef = useRef<BluefoxLiveLanguage>(selectedLanguage);
+  const openRouterTtsModelIdRef = useRef<string>(openRouterTtsModelId);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
@@ -187,6 +240,98 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
     liveStateRef.current = next;
     setLiveState(next);
   }, []);
+
+  useEffect(() => {
+    selectedVoiceRef.current = selectedVoiceId;
+    try {
+      localStorage.setItem('bluefox_live_voice_id', selectedVoiceId);
+    } catch {}
+  }, [selectedVoiceId]);
+
+  useEffect(() => {
+    selectedLanguageRef.current = selectedLanguage;
+    try {
+      localStorage.setItem('bluefox_live_language', selectedLanguage);
+    } catch {}
+  }, [selectedLanguage]);
+
+  useEffect(() => {
+    openRouterTtsModelIdRef.current = openRouterTtsModelId;
+  }, [openRouterTtsModelId]);
+
+  const fetchOpenRouterVoiceCatalog = useCallback(async () => {
+    setOpenRouterCatalogStatus('loading');
+    const controller = new AbortController();
+    const tid = window.setTimeout(() => controller.abort(), 12000);
+    try {
+      const res = await fetch(OPENROUTER_MODELS_URL, {
+        method: 'GET',
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        throw new Error(`OpenRouter HTTP ${res.status}`);
+      }
+      const json = await res.json();
+      const modelsList: any[] = Array.isArray(json?.data) ? json.data : [];
+      const heygenModel =
+        modelsList.find((m) => m?.id === BLUEFOX_LIVE_TTS_MODEL) ||
+        modelsList.find((m) => typeof m?.id === 'string' && m.id.includes('heygen-voice-1-turbo'));
+
+      if (heygenModel) {
+        const resolvedId = heygenModel.id || BLUEFOX_LIVE_TTS_MODEL;
+        setOpenRouterTtsModelId(resolvedId);
+
+        const rawDesc = typeof heygenModel.description === 'string' ? heygenModel.description : '';
+        const nameLabel = typeof heygenModel.name === 'string' ? heygenModel.name : resolvedId;
+        setOpenRouterModelSummary(`${nameLabel} (${resolvedId})`);
+
+        // Cek jika OpenRouter menyertakan daftar voice/preset di metadata atau deskripsi
+        const discoveredVoices: string[] = [];
+        if (Array.isArray(heygenModel.voices)) {
+          for (const v of heygenModel.voices) {
+            const vid = typeof v === 'string' ? v : v?.id || v?.name;
+            if (vid) discoveredVoices.push(String(vid).toLowerCase());
+          }
+        } else if (rawDesc) {
+          for (const preset of DEFAULT_HEYGEN_VOICES) {
+            if (rawDesc.toLowerCase().includes(preset.id)) {
+              discoveredVoices.push(preset.id);
+            }
+          }
+        }
+
+        if (discoveredVoices.length > 0) {
+          const merged: LiveVoiceOption[] = [...DEFAULT_HEYGEN_VOICES];
+          for (const vid of discoveredVoices) {
+            if (!merged.some((item) => item.id === vid)) {
+              merged.push({
+                id: vid,
+                label: vid.charAt(0).toUpperCase() + vid.slice(1),
+                character: 'Karakter Suara OpenRouter',
+              });
+            }
+          }
+          setVoiceOptions(merged);
+        }
+        setOpenRouterCatalogStatus('loaded');
+      } else {
+        setOpenRouterTtsModelId(BLUEFOX_LIVE_TTS_MODEL);
+        setOpenRouterModelSummary(BLUEFOX_LIVE_TTS_MODEL);
+        setOpenRouterCatalogStatus('loaded');
+      }
+    } catch {
+      setOpenRouterTtsModelId(BLUEFOX_LIVE_TTS_MODEL);
+      setOpenRouterCatalogStatus('error');
+    } finally {
+      window.clearTimeout(tid);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isOpen && openRouterCatalogStatus === 'idle') {
+      fetchOpenRouterVoiceCatalog();
+    }
+  }, [fetchOpenRouterVoiceCatalog, isOpen, openRouterCatalogStatus]);
 
   useEffect(() => {
     isMutedRef.current = isMuted;
@@ -478,9 +623,21 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
           'sb_publishable_zXY2aPqOnPt7j1QKdoZFxQ_x6rOon0U';
 
         const ext = getFileExtensionFromMime(audioBlob.type);
+        const activeTtsModel = openRouterTtsModelIdRef.current || BLUEFOX_LIVE_TTS_MODEL;
+        const activeVoice = selectedVoiceRef.current || 'nadine';
+        const activeLang = selectedLanguageRef.current || 'id';
+
         const formData = new FormData();
         formData.append('audio', audioBlob, `bluefox-live-${Date.now()}.${ext}`);
         formData.append('session_id', activeSessionId);
+        formData.append('model', BLUEFOX_LIVE_LLM_MODEL);
+        formData.append('llm_model', BLUEFOX_LIVE_LLM_MODEL);
+        formData.append('tts_model', activeTtsModel);
+        formData.append('ai_model', activeTtsModel);
+        formData.append('voice', activeVoice);
+        formData.append('voice_id', activeVoice);
+        formData.append('language', activeLang);
+        formData.append('language_name', activeLang === 'en' ? 'English' : 'Indonesia');
         if (userId) {
           formData.append('user_id', userId);
         }
@@ -781,6 +938,14 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
             action: 'start_session',
             user_id: userId || null,
             user_name: userName || null,
+            model: BLUEFOX_LIVE_LLM_MODEL,
+            llm_model: BLUEFOX_LIVE_LLM_MODEL,
+            tts_model: openRouterTtsModelIdRef.current || BLUEFOX_LIVE_TTS_MODEL,
+            ai_model: openRouterTtsModelIdRef.current || BLUEFOX_LIVE_TTS_MODEL,
+            voice: selectedVoiceRef.current || 'nadine',
+            voice_id: selectedVoiceRef.current || 'nadine',
+            language: selectedLanguageRef.current || 'id',
+            language_name: selectedLanguageRef.current === 'en' ? 'English' : 'Indonesia',
           }),
           signal: controller.signal,
         });
@@ -923,8 +1088,10 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
         ? 'Mengirim otomatis saat jeda selesai...'
         : 'Bicara secara alami, jeda 1.5 detik akan mengirim otomatis'
       : liveState === 'PROCESSING'
-      ? 'Memproses STT, Agnes 3.0, dan suara di Supabase'
+      ? 'Memproses STT, Agnes 2.5, dan suara di Supabase'
       : 'Ketuk Orb kapan saja untuk menyela dan berbicara';
+
+  const activeVoiceOption = voiceOptions.find((v) => v.id === selectedVoiceId) || voiceOptions[0];
 
   return (
     <div
@@ -991,15 +1158,30 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleEndCall}
-          className="min-h-[44px] min-w-[44px] rounded-full bg-white/5 hover:bg-white/15 border border-white/10 backdrop-blur-md flex items-center justify-center text-slate-200 transition-colors cursor-pointer active:scale-95"
-          aria-label="Tutup Bluefox Live"
-          title="Tutup Bluefox Live"
-        >
-          <X size={20} />
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setIsVoiceSettingsOpen(true)}
+            className="min-h-[44px] px-3 sm:px-3.5 rounded-full bg-white/5 hover:bg-white/15 border border-white/10 backdrop-blur-md flex items-center gap-2 text-xs font-medium text-slate-200 transition-colors cursor-pointer active:scale-95"
+            aria-label="Pilih karakter suara dan bahasa"
+            title="Pilih karakter suara dan bahasa"
+          >
+            <SlidersHorizontal size={15} className="text-sky-300 shrink-0" />
+            <span className="truncate max-w-[110px] sm:max-w-[160px]">
+              {activeVoiceOption?.label || selectedVoiceId} · {selectedLanguage === 'en' ? 'EN' : 'ID'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleEndCall}
+            className="min-h-[44px] min-w-[44px] rounded-full bg-white/5 hover:bg-white/15 border border-white/10 backdrop-blur-md flex items-center justify-center text-slate-200 transition-colors cursor-pointer active:scale-95"
+            aria-label="Tutup Bluefox Live"
+            title="Tutup Bluefox Live"
+          >
+            <X size={20} />
+          </button>
+        </div>
       </header>
 
       {/* Banner Error jika terjadi kegagalan izin mikrofon atau Edge Function */}
@@ -1288,6 +1470,148 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
           </button>
         </div>
       </footer>
+
+      {/* Modal Pilihan Suara Karakter (OpenRouter heygen/heygen-voice-1-turbo:free) & Bahasa */}
+      {isVoiceSettingsOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/75 backdrop-blur-md p-0 sm:p-4"
+          onClick={() => setIsVoiceSettingsOpen(false)}
+        >
+          <div
+            className="w-full sm:max-w-lg max-h-[85dvh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-slate-900/95 border border-white/15 text-slate-100 shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header Modal Suara */}
+            <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
+              <div className="min-w-0">
+                <h3 className="text-base font-semibold text-white">Suara Karakter & Bahasa</h3>
+                <p className="text-xs text-slate-400 mt-0.5 truncate">
+                  LLM: {BLUEFOX_LIVE_LLM_MODEL} · TTS: {openRouterTtsModelId}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsVoiceSettingsOpen(false)}
+                className="min-h-[40px] min-w-[40px] rounded-full bg-white/5 hover:bg-white/15 flex items-center justify-center text-slate-300 cursor-pointer"
+                aria-label="Tutup pengaturan suara"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-5 overflow-y-auto">
+              {/* Pilihan Bahasa (Indonesia / Inggris) */}
+              <div>
+                <div className="flex items-center gap-2 text-xs font-medium text-slate-300 mb-2.5">
+                  <Globe size={14} className="text-sky-400" />
+                  <span>Bahasa Percakapan</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedLanguage('id')}
+                    className={cn(
+                      'py-2.5 px-3 rounded-xl border text-xs sm:text-sm font-medium flex items-center justify-between transition-all cursor-pointer',
+                      selectedLanguage === 'id'
+                        ? 'bg-blue-600/35 border-sky-400/60 text-white'
+                        : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+                    )}
+                  >
+                    <span>Indonesia</span>
+                    {selectedLanguage === 'id' && <Check size={15} className="text-sky-300" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedLanguage('en')}
+                    className={cn(
+                      'py-2.5 px-3 rounded-xl border text-xs sm:text-sm font-medium flex items-center justify-between transition-all cursor-pointer',
+                      selectedLanguage === 'en'
+                        ? 'bg-blue-600/35 border-sky-400/60 text-white'
+                        : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+                    )}
+                  >
+                    <span>Inggris (English)</span>
+                    {selectedLanguage === 'en' && <Check size={15} className="text-sky-300" />}
+                  </button>
+                </div>
+              </div>
+
+              {/* Status Fetch OpenRouter Model ID */}
+              <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-3.5 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-slate-200">Katalog Model OpenRouter</p>
+                  <p className="text-[11px] font-mono text-sky-300/90 truncate mt-0.5">
+                    {openRouterModelSummary || openRouterTtsModelId}
+                  </p>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    {openRouterCatalogStatus === 'loading'
+                      ? 'Mengambil daftar model suara dari OpenRouter...'
+                      : openRouterCatalogStatus === 'loaded'
+                      ? `${voiceOptions.length} karakter suara tersedia dari HeyGen Voice Turbo`
+                      : 'Menggunakan daftar ID suara standar OpenRouter'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={fetchOpenRouterVoiceCatalog}
+                  disabled={openRouterCatalogStatus === 'loading'}
+                  className="min-h-[38px] px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-xs font-medium text-slate-200 flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw
+                    size={13}
+                    className={openRouterCatalogStatus === 'loading' ? 'animate-spin' : ''}
+                  />
+                  <span>Muat Ulang</span>
+                </button>
+              </div>
+
+              {/* Pilihan Karakter Suara */}
+              <div>
+                <p className="text-xs font-medium text-slate-300 mb-2.5">
+                  Karakter Suara ({voiceOptions.length} ID)
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {voiceOptions.map((voice) => {
+                    const isSelected = selectedVoiceId === voice.id;
+                    return (
+                      <button
+                        key={voice.id}
+                        type="button"
+                        onClick={() => setSelectedVoiceId(voice.id)}
+                        className={cn(
+                          'p-3 rounded-xl border text-left flex items-center justify-between gap-2 transition-all cursor-pointer',
+                          isSelected
+                            ? 'bg-blue-600/35 border-sky-400/60 text-white'
+                            : 'bg-white/[0.04] border-white/10 text-slate-200 hover:bg-white/10'
+                        )}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="text-sm font-semibold">{voice.label}</span>
+                            <span className="text-[11px] font-mono text-slate-400">{voice.id}</span>
+                          </div>
+                          <p className="text-xs text-slate-400 truncate mt-0.5">{voice.character}</p>
+                        </div>
+                        {isSelected && <Check size={16} className="text-sky-300 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <div className="p-4 border-t border-white/10 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setIsVoiceSettingsOpen(false)}
+                className="w-full sm:w-auto px-6 py-2.5 rounded-full bg-gradient-to-r from-blue-500 to-indigo-500 hover:from-blue-400 hover:to-indigo-400 text-white text-sm font-medium cursor-pointer"
+              >
+                Simpan Pilihan
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

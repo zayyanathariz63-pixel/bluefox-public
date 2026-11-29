@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
-import { Send, Loader2, Square, Link2, MoreHorizontal, Mic, Upload, X, Eye, AlertTriangle, Clock, Film, Music, FileText, Globe, ExternalLink, Square as StopCircle, Image as ImageIcon, Video as VideoIcon, Code2, Sparkles, Clipboard, Play, FileCode, ChevronDown, Check, Cpu, Volume2, VolumeX, AudioLines } from 'lucide-react';
+import { Send, Loader2, Square, Link2, MoreHorizontal, Mic, Upload, X, Eye, AlertTriangle, Clock, Film, Music, FileText, Globe, ExternalLink, Square as StopCircle, Image as ImageIcon, Video as VideoIcon, Code2, Sparkles, Clipboard, Play, FileCode, ChevronDown, Check, Cpu, Volume2, VolumeX, AudioLines, Lock } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { AudioSecondStatus, Connector, MediaAttachment } from '../types';
 import { AnimatePresence, motion } from 'motion/react';
@@ -169,7 +169,9 @@ export function ChatInput({
   const [isMotionActive, setIsMotionActive] = useState(false);
   const [motionModeType, setMotionModeType] = useState<'prompt' | 'code'>('prompt');
   const [selectedMotionModel, setSelectedMotionModel] = useState<string>(() => {
-    return propSelectedMotionModel || (typeof window !== 'undefined' ? localStorage.getItem('tmpa_motion_model') : null) || 'agnes-3.0-flash';
+    const saved = propSelectedMotionModel || (typeof window !== 'undefined' ? localStorage.getItem('tmpa_motion_model') : null);
+    if (!saved || saved === 'agnes-3.0-flash') return 'agnes-2.5-flash';
+    return saved;
   });
   const [isMotionModelOpen, setIsMotionModelOpen] = useState(false);
   const motionModelDropdownRef = useRef<HTMLDivElement>(null);
@@ -179,7 +181,7 @@ export function ChatInput({
 
   useEffect(() => {
     if (propSelectedMotionModel) {
-      setSelectedMotionModel(propSelectedMotionModel);
+      setSelectedMotionModel(propSelectedMotionModel === 'agnes-3.0-flash' ? 'agnes-2.5-flash' : propSelectedMotionModel);
     }
   }, [propSelectedMotionModel]);
 
@@ -199,6 +201,7 @@ export function ChatInput({
   }, [isMotionModelOpen]);
 
   const handleSelectMotionModel = (modelId: string) => {
+    if (modelId === 'agnes-3.0-flash') return;
     setSelectedMotionModel(modelId);
     try {
       localStorage.setItem('tmpa_motion_model', modelId);
@@ -2397,23 +2400,28 @@ export function ChatInput({
                           <button
                             key={item.id}
                             type="button"
-                            onClick={() => handleSelectMotionModel(item.id)}
+                            disabled={Boolean(item.locked)}
+                            onClick={() => !item.locked && handleSelectMotionModel(item.id)}
                             className={cn(
-                              "w-full text-left px-2.5 py-2 rounded-xl text-xs font-semibold flex items-center justify-between transition-colors cursor-pointer",
-                              selectedMotionModel === item.id
-                                ? "bg-blue-600 text-white shadow-2xs"
+                              "w-full text-left px-2.5 py-2 rounded-xl text-xs font-semibold flex items-center justify-between transition-colors",
+                              item.locked
+                                ? "opacity-50 cursor-not-allowed text-slate-400"
+                                : selectedMotionModel === item.id
+                                ? "bg-blue-600 text-white shadow-2xs cursor-pointer"
                                 : isBlueRilis
-                                ? "hover:bg-slate-800/80 text-slate-200"
-                                : "hover:bg-slate-100 text-slate-700"
+                                ? "hover:bg-slate-800/80 text-slate-200 cursor-pointer"
+                                : "hover:bg-slate-100 text-slate-700 cursor-pointer"
                             )}
                           >
                             <div className="flex items-center gap-2 min-w-0">
                               <span className="text-[10px] opacity-60 font-mono w-4">{idx + 1}.</span>
                               <span className="truncate">{item.name}</span>
                             </div>
-                            {selectedMotionModel === item.id && (
+                            {item.locked ? (
+                              <Lock size={13} className="text-slate-400 shrink-0 ml-1" />
+                            ) : selectedMotionModel === item.id ? (
                               <Check size={14} className="stroke-[2.5] text-white shrink-0 ml-1" />
-                            )}
+                            ) : null}
                           </button>
                         ))}
                       </div>

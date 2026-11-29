@@ -131,15 +131,13 @@ export async function invokeBluefoxProcessor(payload: any, signal?: AbortSignal)
   delete safePayload.custom_api;
   delete safePayload.custom_api_id;
 
-  // Normalisasi ID model resmi
-  let normalized = 'agnes-3.0-flash';
+  // Normalisasi ID model resmi (agnes-3.0-flash sementara dikunci ke agnes-2.5-flash karena kendala provider Neosantara)
+  let normalized = 'agnes-2.5-flash';
   const m = (safePayload.model_id || safePayload.model || safePayload.selected_model || '').toLowerCase();
   if (m.includes('glm') || m.includes('dilo') || m.includes('deepseek') || m.includes('laguna')) {
     normalized = 'glm-4.7-flash';
-  } else if (m.includes('2.5') || m.includes('standard') || m.includes('standar') || m.includes('tencent') || m.includes('jev')) {
-    normalized = 'agnes-2.5-flash';
   } else {
-    normalized = 'agnes-3.0-flash';
+    normalized = 'agnes-2.5-flash';
   }
 
   safePayload.is_bluefox_native = true;
@@ -1056,16 +1054,16 @@ export async function resetUserLimits(userId: string) {
  * Default Models Mapping (Bluefox AI)
  */
 export const DEFAULT_MODELS: Record<string, string> = {
-  // Lineup Model Aktif
-  "agnes-3.0-flash": "agnes-3.0-flash",
+  // Lineup Model Aktif (agnes-3.0-flash dikunci sementara -> fallback ke agnes-2.5-flash)
+  "agnes-3.0-flash": "agnes-2.5-flash",
   "agnes-2.5-flash": "agnes-2.5-flash",
   "glm-4.7-flash": "glm-4.7-flash",
   "deepseek-v4.1-flash-free": "glm-4.7-flash",
 
   // Nama Display & Aliases
-  "bluefox-pro": "agnes-3.0-flash",
-  "bluefox_pro": "agnes-3.0-flash",
-  "pro": "agnes-3.0-flash",
+  "bluefox-pro": "agnes-2.5-flash",
+  "bluefox_pro": "agnes-2.5-flash",
+  "pro": "agnes-2.5-flash",
   "bluefox-standard": "agnes-2.5-flash",
   "bluefox_standard": "agnes-2.5-flash",
   "bluefox_standar": "agnes-2.5-flash",
@@ -1083,7 +1081,7 @@ export const DEFAULT_MODELS: Record<string, string> = {
  * Standardized Model Display Names
  */
 export function getModelDisplayName(modelId?: string): string {
-  if (!modelId) return 'bluefox pro';
+  if (!modelId) return 'bluefox standard';
   const clean = modelId.toLowerCase();
   if (clean.includes('glm') || clean.includes('dilo') || clean.includes('deepseek') || clean.includes('laguna') || clean.includes('nemotron')) {
     return 'bluefox Dilo';
@@ -1091,10 +1089,10 @@ export function getModelDisplayName(modelId?: string): string {
   if (clean.includes('2.5') || clean.includes('standard') || clean.includes('standar') || clean.includes('jev') || clean.includes('tencent')) {
     return 'bluefox standard';
   }
-  if (clean.includes('3.0') || clean.includes('pro') || clean.includes('agnes') || clean.includes('v2')) {
+  if (clean.includes('3.0') || clean.includes('pro') || clean.includes('v2')) {
     return 'bluefox pro';
   }
-  return 'bluefox pro';
+  return 'bluefox standard';
 }
 
 /**

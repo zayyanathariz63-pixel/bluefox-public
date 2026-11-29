@@ -386,11 +386,12 @@ export const MOTION_PRESETS: MotionPreset[] = [
 export interface MotionModelItem {
   id: string;
   name: string;
+  locked?: boolean;
 }
 
 export const MOTION_MODELS: MotionModelItem[] = [
   { id: 'agnes-2.5-flash', name: 'agnes 2.5' },
-  { id: 'agnes-3.0-flash', name: 'agnes 3.0' },
+  { id: 'agnes-3.0-flash', name: 'agnes 3.0 (Terkunci)', locked: true },
   { id: 'deepseek-v4.1-flash-free', name: 'deepseek v4.1' },
   { id: 'longcat-2.0', name: 'longcat 2.0' },
   { id: 'laguna-s-2.1', name: 'laguna s 2.1' },
@@ -425,7 +426,8 @@ export const MOTION_EDGE_FUNCTION_URL = 'https://jjlanjshpyklqayjzxyy.supabase.c
 export async function invokeMotionGenerator(payload: any, signal?: AbortSignal) {
   const promptText = payload.prompt || payload.userText || payload.text || '';
   const messageId = payload.message_id || payload.messageId;
-  const selectedModel = payload.model || payload.selected_model || payload.model_id || 'agnes-3.0-flash';
+  const rawModel = payload.model || payload.selected_model || payload.model_id || 'agnes-2.5-flash';
+  const selectedModel = rawModel === 'agnes-3.0-flash' ? 'agnes-2.5-flash' : rawModel;
   const systemInstruction = payload.system_prompt || payload.system_instruction || BLUEFOX_MOTION_SYSTEM_PROMPT;
 
   const invokeBody = {
