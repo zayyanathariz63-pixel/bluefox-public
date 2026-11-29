@@ -73,7 +73,8 @@ import {
   deleteSessionById,
   deleteSessionByTitle,
   getLoggedInUser,
-  setCurrentSessionId as setSupabaseSessionId
+  setCurrentSessionId as setSupabaseSessionId,
+  ensureSessionExistsInSupabase
 } from './lib/supabase';
 import { initTheme, parseThemeCommand } from './lib/theme';
 import { getActiveMemories, saveActiveMemory, clearActiveMemories } from './lib/commands';
@@ -98,11 +99,6 @@ import {
   consumeImageGenQuota, 
   generateBluefoxImage 
 } from './lib/imageGenerator';
-import {
-  waitForMediaZipUpload,
-  clearMediaZipUploadRecord,
-  MEDIA_STORAGE_BUCKET,
-} from './lib/mediaStorageUploader';
 
 // Fungsi pembaca cookie domain bersama (.tmpa.my.id)
 function getSharedTmpaSession() {
@@ -2420,19 +2416,39 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
       const currentModelName = (selectedModel || 'agnes-3.0-flash').trim();
       const isBluefoxNative = true;
 
-      // Filter gambar nyata (WebP, PNG, GIF, JPG/JPEG) untuk vision
+      // Filter gambar nyata (WebP, PNG, GIF, JPG/JPEG, termasuk seluruh frame video tanpa batas) untuk vision
       const imageAttachments = mediaList.filter(m => 
         m.type === 'image' || 
         (m.url && m.url.startsWith('data:image/'))
       );
       const mediaBundles = mediaList.filter(
-        m => m.type === 'video' || m.type === 'audio' || m.zipBlob || m.storageFilePath || m.audioPayloadJson || m.imagesPayloadJson
+        m => m.type === 'video' || m.type === 'audio' || m.audioPayloadJson || m.imagesPayloadJson || (m.extractedFrames && m.extractedFrames.length > 0)
       );
 
-      const onlyImageUrl = imageAttachments.length > 0
-        ? imageAttachments[0].url
-        : (imageUrl || null);
-      const hasRealImage = Boolean(onlyImageUrl);
+      const collectedImageUrls: string[] = [];
+      const seenImageUrls = new Set<string>();
+      for (const img of imageAttachments) {
+        if (img.url && !seenImageUrls.has(img.url)) {
+          seenImageUrls.add(img.url);
+          collectedImageUrls.push(img.url);
+        }
+      }
+      for (const bundle of mediaBundles) {
+        if (bundle.extractedFrames && bundle.extractedFrames.length > 0) {
+          for (const frame of bundle.extractedFrames) {
+            if (frame.dataUrl && !seenImageUrls.has(frame.dataUrl)) {
+              seenImageUrls.add(frame.dataUrl);
+              collectedImageUrls.push(frame.dataUrl);
+            }
+          }
+        }
+      }
+      if (collectedImageUrls.length === 0 && imageUrl) {
+        collectedImageUrls.push(imageUrl);
+      }
+
+      const onlyImageUrl = collectedImageUrls.length > 0 ? collectedImageUrls[0] : null;
+      const hasRealImage = collectedImageUrls.length > 0;
 
       // KEBUTUHAN 3: Analisis apa yang dikirim pengguna
       // Jika prompt berisi format JSON, MD, TXT, YML, YAML atau tidak ada gambar nyata, mode Vision HARUS nonaktif
@@ -2544,7 +2560,14 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
       // Simpan berkas lampiran ke Local Storage dan siapkan attachmentMetadata untuk database
       const attachmentMetadata: any[] = [];
       for (const m of mediaList) {
-        if (m.url && !m.url.startsWith('blob:')) {
+        if (m.id?.startsWith('video-frame-')) {
+          attachmentMetadata.push({
+            local_id: m.id,
+            name: m.name,
+            type: 'image',
+            size: m.size || 0,
+          });
+        } else if (m.url && !m.url.startsWith('blob:')) {
           const saved = saveBase64ToLocalStorage(m.url, m.name || 'image.png', m.type || 'image/png', m.size);
           if (saved) {
             attachmentMetadata.push({
@@ -2566,19 +2589,14 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
         }
       }
 
-      // Pastikan sessionId konsisten untuk seluruh percakapan aktif
+      // Pastikan sessionId konsisten dan WAJIB terdaftar di tabel session_bluefox sebelum Edge Function dipanggil
+      const sessionTitle = userText.length > 30 ? userText.substring(0, 30) + '...' : (userText || 'Percakapan Baru');
       if (sharedAccessMode === 'remix') {
         const forkedId = getValidUUID(null);
         effectiveConvId = forkedId;
-        setCurrentSessionId(forkedId);
-        setSupabaseSessionId(forkedId);
         setSharedAccessMode(null);
-        try {
-          localStorage.setItem('tmpa_last_active_session_id', forkedId);
-        } catch {}
       } else if (!currentSessionId) {
         try {
-          const sessionTitle = userText.length > 30 ? userText.substring(0, 30) + '...' : (userText || 'Percakapan Baru');
           const sessionResult = await createNewSession(sessionTitle, effectiveConvId);
           if (sessionResult && sessionResult.id) {
             effectiveConvId = sessionResult.id;
@@ -2586,15 +2604,21 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
         } catch (err) {
           console.warn("Info createNewSession di session_bluefox:", err);
         }
-
-        setCurrentSessionId(effectiveConvId);
-        setSupabaseSessionId(effectiveConvId);
-        try {
-          localStorage.setItem('tmpa_last_active_session_id', effectiveConvId);
-        } catch {}
       } else {
         effectiveConvId = currentSessionId;
       }
+
+      // Pastikan 100% baris session_bluefox ada (mencegah HTTP 500 foreign key 23503 message_bluefox_session_id_fkey)
+      const confirmedSessionId = await ensureSessionExistsInSupabase(effectiveConvId, sessionTitle, activeUserId);
+      if (confirmedSessionId) {
+        effectiveConvId = confirmedSessionId;
+      }
+
+      setCurrentSessionId(effectiveConvId);
+      setSupabaseSessionId(effectiveConvId);
+      try {
+        localStorage.setItem('tmpa_last_active_session_id', effectiveConvId);
+      } catch {}
 
       let currentSessions = [...chatSessions];
       const sessionIdx = currentSessions.findIndex(s => s.id === effectiveConvId);
@@ -2670,75 +2694,16 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
       };
       setMessages([...updatedMessages, initialAiMessage]);
 
-      // Tunggu upload arsip JSZip ke Supabase Storage (bucket temp-media) jika masih berlangsung
+      // Siapkan konteks langsung dari hasil ekstraksi video/audio (tanpa JSZip)
       const primaryMediaBundle = mediaBundles[0] || null;
-      let storageUploadResult: { bucket_name: string; file_path: string; size: number } | null = null;
       let promptForMedia = '';
 
       if (primaryMediaBundle) {
         promptForMedia = effectiveAiPrompt.trim() || (
           primaryMediaBundle.type === 'video'
-            ? 'Tolong jelaskan dan analisis video beserta audio dan frame gambar di dalam arsip ZIP ini.'
-            : 'Tolong jelaskan dan analisis berkas audio di dalam arsip ZIP ini.'
+            ? 'Tolong jelaskan dan analisis video berdasarkan seluruh frame gambar yang dilampirkan serta hasil transkripsi audio berikut.'
+            : 'Tolong jelaskan dan analisis berkas audio ini berdasarkan transkripsi berikut.'
         );
-
-        setMediaUploadWaitMessage(
-          lang === 'id'
-            ? 'Menunggu proses unggah file ZIP ke bucket Supabase Storage selesai...'
-            : 'Waiting for media ZIP upload to Supabase Storage bucket to finish...'
-        );
-
-        try {
-          if (
-            primaryMediaBundle.storageBucket &&
-            primaryMediaBundle.storageFilePath &&
-            primaryMediaBundle.uploadStatus === 'uploaded'
-          ) {
-            storageUploadResult = {
-              bucket_name: primaryMediaBundle.storageBucket,
-              file_path: primaryMediaBundle.storageFilePath,
-              size: primaryMediaBundle.zipSize || 0,
-            };
-          } else {
-            const uploaded = await waitForMediaZipUpload(
-              primaryMediaBundle.id,
-              primaryMediaBundle.zipBlob,
-              MEDIA_STORAGE_BUCKET
-            );
-            storageUploadResult = {
-              bucket_name: uploaded.bucket_name,
-              file_path: uploaded.file_path,
-              size: uploaded.size,
-            };
-          }
-        } catch (uploadErr: any) {
-          setMediaUploadWaitMessage(null);
-          const rawUploadErr = uploadErr?.message || 'Gagal mengunggah file ZIP ke Supabase Storage.';
-          throw new Error([
-            '### Gagal Mengunggah Arsip Media ke Supabase Storage',
-            '',
-            `Arsip ZIP media tidak berhasil diunggah ke bucket \`${MEDIA_STORAGE_BUCKET}\` sebelum memanggil Edge Function.`,
-            '',
-            '| Parameter | Detail Keterangan |',
-            '| :--- | :--- |',
-            `| **Bucket** | \`${MEDIA_STORAGE_BUCKET}\` |`,
-            `| **Berkas** | \`${primaryMediaBundle.name}\` |`,
-            `| **Detail Error** | \`${rawUploadErr}\` |`,
-            '',
-            '> **Saran Solusi:**',
-            `> Pastikan bucket \`${MEDIA_STORAGE_BUCKET}\` tersedia dan memiliki izin unggah di Supabase Storage, lalu kirim ulang pesan Anda.`,
-          ].join('\n'));
-        } finally {
-          setMediaUploadWaitMessage(null);
-        }
-
-        if (abortControllerRef.current?.signal.aborted) {
-          throw new DOMException('Request aborted', 'AbortError');
-        }
-        if (timeoutId) {
-          clearTimeout(timeoutId);
-        }
-        timeoutId = setTimeout(() => abortControllerRef.current?.abort(), isMotionReq ? 600000 : 80000);
       }
 
       // Ekstrak teks dari lampiran file multi-format (TXT, MD, JSON, YAML, PDF, kode sumber)
@@ -2748,8 +2713,8 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
         .join('\n');
 
       let promptToSend = effectiveAiPrompt;
-      if (primaryMediaBundle && storageUploadResult) {
-        const frameCount = primaryMediaBundle.extractedFrames?.length || 0;
+      if (primaryMediaBundle) {
+        const frameCount = collectedImageUrls.length || primaryMediaBundle.extractedFrames?.length || 0;
         const durationSec = Math.round((primaryMediaBundle.duration || 0) * 100) / 100;
         const timelineList = primaryMediaBundle.audioTimeline || [];
         const yesCount = primaryMediaBundle.yesAudioCount ?? timelineList.filter(t => t.status === 'YES AUDIO').length;
@@ -2759,18 +2724,15 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
           : '  - Tidak ada data timeline audio';
 
         const specialMediaPrompt = [
-          '[INSTRUKSI KHUSUS PEMROSESAN ARSIP MEDIA SUPABASE STORAGE]',
-          `Pengguna melampirkan paket media ${primaryMediaBundle.type === 'video' ? 'video (frame 1 FPS + audio MP3 + timestamps.json)' : 'audio MP3 + timestamps.json'} dalam arsip ZIP di Supabase Storage.`,
-          `- bucket_name: ${storageUploadResult.bucket_name}`,
-          `- file_path: ${storageUploadResult.file_path}`,
+          '[ANALISIS MEDIA LANGSUNG - MODEL VISION AGNES & TRANSKRIP WHISPER]',
+          `Pengguna melampirkan ${primaryMediaBundle.type === 'video' ? `video dengan ${frameCount} frame gambar JPG 1 FPS langsung ke model Vision` : 'berkas audio'}.`,
           `- source_file: ${primaryMediaBundle.name}`,
           `- duration_seconds: ${durationSec}`,
-          `- total_frames: ${frameCount}`,
+          `- total_frames_vision: ${frameCount}`,
           `- deteksi_audio_per_detik: ${yesCount} detik YES AUDIO, ${noCount} detik NO AUDIO`,
-          '- struktur_arsip_zip: folder frames/ (gambar JPG 100-300 KB), folder audio/ (audio MP3 hasil konversi lamejs), transcription.txt, dan timestamps.json.',
           '',
           primaryMediaBundle.transcriptionText
-            ? `[HASIL TRANSKRIPSI WHISPER (whisper-large-v3-turbo - Segmen YES AUDIO)]\n"""\n${primaryMediaBundle.transcriptionText}\n"""`
+            ? `[HASIL TRANSKRIPSI WHISPER (whisper-large-v3-turbo)]\n"""\n${primaryMediaBundle.transcriptionText}\n"""`
             : '[HASIL TRANSKRIPSI WHISPER]: Tidak ada ucapan/suara yang tertranskripsi atau audio berstatus NO AUDIO.',
           '',
           '[TIMELINE STATUS AUDIO PER DETIK]',
@@ -2904,6 +2866,9 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
         chatPayload.image_url = onlyImageUrl;
         chatPayload.imageUrl = onlyImageUrl;
         chatPayload.image = onlyImageUrl;
+        chatPayload.image_urls = collectedImageUrls;
+        chatPayload.imageUrls = collectedImageUrls;
+        chatPayload.images = collectedImageUrls;
         if (onlyImageUrl.includes('base64,')) {
           const b64 = onlyImageUrl.split('base64,')[1];
           chatPayload.image_base64 = b64;
@@ -2911,30 +2876,14 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
         }
       }
 
-      if (primaryMediaBundle && storageUploadResult) {
-        chatPayload.bucket_name = storageUploadResult.bucket_name;
-        chatPayload.file_path = storageUploadResult.file_path;
+      if (primaryMediaBundle) {
         chatPayload.user_prompt = promptForMedia;
         chatPayload.media_type = primaryMediaBundle.type;
-        chatPayload.zip_file_name = primaryMediaBundle.zipFileName || 'media_bundle.zip';
-        chatPayload.zip_size = storageUploadResult.size;
         chatPayload.transcription_text = primaryMediaBundle.transcriptionText || null;
         chatPayload.audio_timeline = primaryMediaBundle.audioTimeline || [];
-        chatPayload.media_storage = {
-          bucket_name: storageUploadResult.bucket_name,
-          file_path: storageUploadResult.file_path,
-          user_prompt: promptForMedia,
-          media_type: primaryMediaBundle.type,
-          duration_seconds: primaryMediaBundle.duration || 0,
-          total_frames: primaryMediaBundle.extractedFrames?.length || 0,
-          yes_audio_seconds: primaryMediaBundle.yesAudioCount ?? 0,
-          no_audio_seconds: primaryMediaBundle.noAudioCount ?? 0,
-          transcription_text: primaryMediaBundle.transcriptionText || null,
-          audio_timeline: primaryMediaBundle.audioTimeline || [],
-        };
-        if (primaryMediaBundle.id) {
-          clearMediaZipUploadRecord(primaryMediaBundle.id);
-        }
+        chatPayload.total_frames = collectedImageUrls.length || primaryMediaBundle.extractedFrames?.length || 0;
+        chatPayload.yes_audio_seconds = primaryMediaBundle.yesAudioCount ?? 0;
+        chatPayload.no_audio_seconds = primaryMediaBundle.noAudioCount ?? 0;
       }
 
       // Panggil Supabase Edge Function:

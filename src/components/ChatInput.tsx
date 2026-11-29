@@ -23,12 +23,6 @@ import {
   MAX_VIDEO_DURATION_SECONDS,
   MAX_AUDIO_DURATION_SECONDS,
 } from '../lib/mediaExtractor';
-import {
-  startMediaZipUpload,
-  clearMediaZipUploadRecord,
-  MEDIA_STORAGE_BUCKET,
-  MEDIA_UPLOAD_STATUS_EVENT,
-} from '../lib/mediaStorageUploader';
 
 interface ChatInputProps {
   onSend: (message: string, media?: MediaAttachment[], motionModel?: string) => void;
@@ -102,30 +96,6 @@ export function ChatInput({
     return () => {
       window.removeEventListener('tmpa_app_style_changed', handleStyleChange);
       window.removeEventListener('storage', handleStyleChange);
-    };
-  }, []);
-
-  useEffect(() => {
-    const handleUploadStatus = (ev: Event) => {
-      const detail = (ev as CustomEvent)?.detail;
-      if (!detail?.attachmentId) return;
-      setAttachedMediaList((prev) =>
-        prev.map((item) =>
-          item.id === detail.attachmentId
-            ? {
-                ...item,
-                uploadStatus: detail.status,
-                storageBucket: detail.bucket_name,
-                storageFilePath: detail.file_path || item.storageFilePath,
-                uploadError: detail.error,
-              }
-            : item
-        )
-      );
-    };
-    window.addEventListener(MEDIA_UPLOAD_STATUS_EVENT, handleUploadStatus);
-    return () => {
-      window.removeEventListener(MEDIA_UPLOAD_STATUS_EVENT, handleUploadStatus);
     };
   }, []);
 
@@ -386,11 +356,14 @@ export function ChatInput({
     setIsTranscribing(false);
   };
 
-  // Deteksi berkas PDF: Khusus dokumen PDF, kapasitas ditingkatkan menjadi hingga 20 gambar/slide
+  // Deteksi berkas PDF & Video: Video memiliki frame gambar tanpa batas & memblokir upload gambar manual tambahan
   const hasPdfAttached = attachedMediaList.some(m => 
     m.name.toLowerCase().endsWith('.pdf') || 
-    m.id.startsWith('pdf-slide-') || 
+    Boolean(m.id?.startsWith('pdf-slide-')) || 
     m.pageCount !== undefined
+  );
+  const hasVideoAttached = attachedMediaList.some(m =>
+    m.type === 'video' || Boolean(m.id?.startsWith('video-frame-'))
   );
   const currentMaxFiles = hasPdfAttached ? 20 : 10;
 
@@ -402,21 +375,42 @@ export function ChatInput({
     }
   };
 
-  // Handle Multi-file upload dengan validasi format spesifik:
-  // Diizinkan: Webp, PNG, Gift (GIF), TXT, MD, JSON, YML, YAML, PDF (ekstraksi teks via pdfjs), dan semua kode program
-  // Ditolak: Semua format lainnya termasuk MP4 dan MP3
+  // Handle Multi-file upload
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
     const fileArray = Array.from(files);
 
-    // 1. Cek Kuota File: Khusus PDF diizinkan hingga 20 gambar/slide, file biasa maksimal 10 file
+    // Cek jika video sudah dilampirkan atau ada video dalam batch ini -> blokir upload gambar manual tambahan
+    const hasVideoInBatch = fileArray.some(f => detectVideoOrAudioKind(f) === 'video');
+    const hasStandaloneImageInBatch = fileArray.some(f => {
+      const lower = f.name.toLowerCase();
+      return (
+        f.type === 'image/webp' ||
+        f.type === 'image/png' ||
+        f.type === 'image/gif' ||
+        f.type === 'image/jpeg' ||
+        ['.webp', '.png', '.gif', '.jpeg', '.jpg'].some(ext => lower.endsWith(ext))
+      );
+    });
+
+    if ((hasVideoAttached || hasVideoInBatch) && hasStandaloneImageInBatch) {
+      setErrorModal({
+        isOpen: true,
+        title: "Upload Gambar Dinonaktifkan",
+        message: "Khusus mode video, semua frame gambar hasil ekstraksi langsung dilampirkan tanpa batas jumlah, sehingga Anda tidak bisa mengunggah gambar tambahan lagi.",
+      });
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
+
+    // 1. Cek Kuota File: Khusus video & frame video TIDAK dibatasi jumlahnya
     const hasPdfInFiles = fileArray.some(f => f.name.toLowerCase().endsWith('.pdf') || f.type === 'application/pdf');
     const isPdfUpload = hasPdfInFiles || hasPdfAttached;
     const maxFiles = isPdfUpload ? 20 : 10;
 
-    if (attachedMediaList.length + fileArray.length > maxFiles && !hasPdfInFiles) {
+    if (!hasVideoInBatch && !hasVideoAttached && attachedMediaList.length + fileArray.length > maxFiles && !hasPdfInFiles) {
       setErrorModal({
         isOpen: true,
         title: `Batas Maksimal ${maxFiles} File Terlampaui`,
@@ -506,7 +500,7 @@ export function ChatInput({
               continue;
             }
 
-            // Langsung jalankan ekstraksi dengan popup roket terbang & bar progres di atas latar abu-abu
+            // Langsung jalankan ekstraksi & tahan popup sampai Whisper selesai
             setExtractProgress({
               isOpen: true,
               progress: 3,
@@ -558,23 +552,19 @@ export function ChatInput({
                     extractCallbacks
                   );
 
-            if (extractedAttachment.id && extractedAttachment.zipBlob) {
-              startMediaZipUpload(
-                extractedAttachment.id,
-                extractedAttachment.zipBlob,
-                MEDIA_STORAGE_BUCKET
-              ).catch(() => {});
-            }
-
-            // Untuk Audio / MP3: masukkan hasil transkripsi Whisper otomatis ke kolom input prompt
-            if (avKind === 'audio' && extractedAttachment.transcriptionText) {
+            // Untuk Video maupun Audio: teks dari Whisper langsung ditaruh di input prompt
+            if (extractedAttachment.transcriptionText) {
               const txText = extractedAttachment.transcriptionText;
               setInput((prev) => {
                 if (!prev || !prev.trim()) return txText;
                 return `${prev.trim()}\n\n${txText}`;
               });
-              setActionToast(`Transkrip Whisper dari "${file.name}" dimasukkan ke kolom prompt.`);
-              setTimeout(() => setActionToast(null), 4000);
+              setActionToast(
+                avKind === 'video'
+                  ? `Teks Whisper segmen YES AUDIO (${extractedAttachment.yesAudioCount ?? 0}s) & ${extractedAttachment.extractedFrames?.length || 0} gambar frame dilampirkan.`
+                  : `Transkrip Whisper dari "${file.name}" dimasukkan ke kolom prompt.`
+              );
+              setTimeout(() => setActionToast(null), 4500);
               if (textareaRef.current) {
                 setTimeout(() => {
                   if (textareaRef.current) {
@@ -584,17 +574,25 @@ export function ChatInput({
                   }
                 }, 50);
               }
-            } else if (avKind === 'video' && extractedAttachment.transcriptionText) {
-              setActionToast(
-                `Transkrip segmen YES AUDIO (${extractedAttachment.yesAudioCount ?? 0}s) siap digabung ke analisis video.`
-              );
-              setTimeout(() => setActionToast(null), 4000);
             } else if (extractedAttachment.transcriptionStatus === 'error' && extractedAttachment.transcriptionError) {
               setActionToast(`Info transkripsi: ${extractedAttachment.transcriptionError}`);
               setTimeout(() => setActionToast(null), 4500);
             }
 
+            // Lampirkan video/audio + seluruh gambar frame video tanpa batas jumlah
             newAttachments.push(extractedAttachment);
+            if (avKind === 'video' && extractedAttachment.extractedFrames && extractedAttachment.extractedFrames.length > 0) {
+              const videoBaseId = extractedAttachment.id || `video-${Date.now()}`;
+              for (const frame of extractedAttachment.extractedFrames) {
+                newAttachments.push({
+                  id: `video-frame-${videoBaseId}-${frame.detik}`,
+                  url: frame.dataUrl,
+                  type: 'image',
+                  name: `${frame.nama_file_gambar} (${frame.timestamp})`,
+                  size: Math.round(frame.ukuran_kb * 1024),
+                });
+              }
+            }
           } catch (avErr: any) {
             setErrorModal({
               isOpen: true,
@@ -862,7 +860,14 @@ export function ChatInput({
       }
 
       if (newAttachments.length > 0) {
-        setAttachedMediaList(prev => [...prev, ...newAttachments].slice(0, 20));
+        const containsVideoFrames = newAttachments.some(
+          a => a.type === 'video' || Boolean(a.id?.startsWith('video-frame-'))
+        );
+        setAttachedMediaList(prev => {
+          const combined = [...prev, ...newAttachments];
+          // Khusus video & frame gambar video: tidak ada batas jumlah gambar
+          return (containsVideoFrames || hasVideoAttached) ? combined : combined.slice(0, 20);
+        });
         // Otomatis aktifkan mode Vision jika ada gambar atau frame video hasil ekstraksi
         const hasVisionMedia = newAttachments.some(
           a => a.type === 'image' || (a.type === 'video' && Boolean(a.extractedFrames && a.extractedFrames.length > 0))
@@ -886,10 +891,14 @@ export function ChatInput({
 
   const handleRemoveSingleMedia = (indexToRemove: number) => {
     const target = attachedMediaList[indexToRemove];
-    if (target?.id) {
-      clearMediaZipUploadRecord(target.id);
-    }
-    const updated = attachedMediaList.filter((_, idx) => idx !== indexToRemove);
+    const updated = attachedMediaList.filter((item, idx) => {
+      if (idx === indexToRemove) return false;
+      // Jika user menghapus file video utama, bersihkan juga seluruh frame gambar video tersebut
+      if (target?.type === 'video' && target.id && item.id?.startsWith(`video-frame-${target.id}-`)) {
+        return false;
+      }
+      return true;
+    });
     setAttachedMediaList(updated);
     if (fileInputRef.current) fileInputRef.current.value = '';
     // Jika semua foto/video telah ditutup, matikan mode Vision otomatis
@@ -899,9 +908,6 @@ export function ChatInput({
   };
 
   const handleClearAllMedia = () => {
-    attachedMediaList.forEach((m) => {
-      if (m.id) clearMediaZipUploadRecord(m.id);
-    });
     setAttachedMediaList([]);
     if (fileInputRef.current) fileInputRef.current.value = '';
     // Matikan mode Vision otomatis saat semua foto ditutup
@@ -1800,7 +1806,7 @@ export function ChatInput({
               <div className="flex items-center justify-between pb-1.5 px-1 border-b border-slate-100 mb-1.5">
                 <div className="flex items-center gap-2">
                   <span className="text-[11px] font-semibold text-slate-800">
-                    File Terlampir ({attachedMediaList.length}/{currentMaxFiles})
+                    File Terlampir ({attachedMediaList.length}{hasVideoAttached ? ' • Tanpa Batas Frame Video' : `/${currentMaxFiles}`})
                   </span>
                   {isVisionActive && (
                     <span className="p-1 rounded-full bg-cyan-50 text-cyan-700 border border-cyan-200 flex items-center justify-center shadow-2xs" title="Vision Aktif">
@@ -1868,36 +1874,15 @@ export function ChatInput({
                         <span
                           className={cn(
                             "text-[10px] truncate",
-                            item.uploadStatus === 'error'
-                              ? "text-rose-600 font-medium"
-                              : item.uploadStatus === 'uploaded'
-                              ? "text-emerald-600 font-medium"
-                              : "text-slate-500"
+                            isVid || isAud ? "text-emerald-600 font-medium" : "text-slate-500"
                           )}
-                          title={item.uploadError || item.storageFilePath || undefined}
                         >
                           {item.name.toLowerCase().endsWith('.pdf') && item.pageCount
                             ? `PDF • ${item.pageCount} Halaman`
                             : isVid
-                            ? `Video • ${item.duration ? `${Math.round(item.duration)}s` : `${(item.size ? (item.size / 1024).toFixed(0) : 0)} KB`} • ${
-                                item.uploadStatus === 'uploading'
-                                  ? 'Mengunggah ZIP...'
-                                  : item.uploadStatus === 'uploaded'
-                                  ? 'Siap di bucket'
-                                  : item.uploadStatus === 'error'
-                                  ? 'Gagal unggah ZIP'
-                                  : 'Arsip ZIP'
-                              }`
+                            ? `Video • ${item.duration ? `${Math.round(item.duration)}s` : `${(item.size ? (item.size / 1024).toFixed(0) : 0)} KB`} • ${item.extractedFrames?.length || 0} Frame`
                             : isAud
-                            ? `Audio • ${item.duration ? `${Math.round(item.duration)}s` : `${(item.size ? (item.size / 1024).toFixed(0) : 0)} KB`} • ${
-                                item.uploadStatus === 'uploading'
-                                  ? 'Mengunggah ZIP...'
-                                  : item.uploadStatus === 'uploaded'
-                                  ? 'Siap di bucket'
-                                  : item.uploadStatus === 'error'
-                                  ? 'Gagal unggah ZIP'
-                                  : 'Arsip ZIP'
-                              }`
+                            ? `Audio • ${item.duration ? `${Math.round(item.duration)}s` : `${(item.size ? (item.size / 1024).toFixed(0) : 0)} KB`} • Siap`
                             : isDoc && item.textContent
                             ? `${item.name.split('.').pop()?.toUpperCase() || 'Dokumen'} • ${item.textContent.length.toLocaleString()} k`
                             : isImg

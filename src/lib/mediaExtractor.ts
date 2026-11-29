@@ -1,4 +1,3 @@
-import JSZip from 'jszip';
 import { AudioSecondStatus, ExtractedFrameData, MediaAttachment } from '../types';
 import { supabase, supabaseKey } from './supabase';
 
@@ -668,33 +667,6 @@ async function captureFrameWithTargetSize(
   return bestBlob;
 }
 
-export async function finalizeZipWithPrompt(
-  attachment: MediaAttachment,
-  promptJson: Record<string, any>
-): Promise<{ zipBlob: Blob | null; zipSize: number }> {
-  if (!attachment.zipBlob) {
-    return { zipBlob: null, zipSize: 0 };
-  }
-  try {
-    const zip = await JSZip.loadAsync(attachment.zipBlob);
-    zip.file('prompt_user.json', JSON.stringify(promptJson, null, 2));
-    const updatedBlob = await zip.generateAsync({
-      type: 'blob',
-      compression: 'DEFLATE',
-      compressionOptions: { level: 6 },
-    });
-    return {
-      zipBlob: updatedBlob,
-      zipSize: updatedBlob.size,
-    };
-  } catch {
-    return {
-      zipBlob: attachment.zipBlob,
-      zipSize: attachment.zipSize || attachment.zipBlob.size,
-    };
-  }
-}
-
 export async function extractVideoToAttachment(
   file: File,
   knownDuration: number,
@@ -741,7 +713,6 @@ export async function extractVideoToAttachment(
     videoEl.load();
   });
 
-  const zip = new JSZip();
   const baseName = sanitizeBaseName(file.name);
   const maxSec = Math.floor(knownDuration);
 
@@ -750,17 +721,14 @@ export async function extractVideoToAttachment(
   const decodedAudio = await decodeAudioBuffer(file);
   const hasAudioTrack = Boolean(decodedAudio);
 
-  let audioZipPath: string | null = null;
   let audioFormat: string | null = null;
   let audioSampleRate: number | null = null;
 
   if (decodedAudio) {
     onProgress(11, 'Prioritas 1: Meng-encode audio ke MP3 (lamejs)...', 'Mengonversi PCM ke .mp3 di browser');
     const encodedFull = await encodeAudioBufferToMp3OrWav(decodedAudio, 16000);
-    audioZipPath = `audio/audio_track.${encodedFull.ext}`;
     audioFormat = encodedFull.format;
     audioSampleRate = encodedFull.sampleRate;
-    zip.file(audioZipPath, encodedFull.blob);
   }
 
   // PRIORITAS 2: Deteksi YES AUDIO & NO AUDIO per detik (RMS)
@@ -770,14 +738,13 @@ export async function extractVideoToAttachment(
   const noAudioCount = audioTimeline.filter((t) => t.status === 'NO AUDIO').length;
   callbacks?.onAudioTimelineReady?.(audioTimeline);
 
-  // PRIORITAS 3: Ekstraksi Frame JPG Per Detik (target 100 KB - 300 KB)
+  // PRIORITAS 3: Ekstraksi Frame JPG Per Detik tanpa batas jumlah (target 100 KB - 300 KB)
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');
   if (!ctx) {
     throw new Error('Konteks canvas 2D tidak tersedia.');
   }
 
-  const framesFolder = zip.folder('frames');
   const extractedFrames: ExtractedFrameData[] = [];
   const totalSteps = maxSec + 1;
 
@@ -790,10 +757,6 @@ export async function extractVideoToAttachment(
     const frameName = `frame_${padFrameIndex(sec + 1)}.jpg`;
     const kb = Math.round((jpgBlob.size / 1024) * 10) / 10;
 
-    if (framesFolder) {
-      framesFolder.file(frameName, jpgBlob);
-    }
-
     extractedFrames.push({
       detik: sec,
       timestamp: formatClock(sec),
@@ -802,7 +765,7 @@ export async function extractVideoToAttachment(
       dataUrl: frameDataUrl,
     });
 
-    const pct = 20 + ((sec + 1) / totalSteps) * 52;
+    const pct = 20 + ((sec + 1) / totalSteps) * 58;
     onProgress(
       Math.round(pct),
       `Prioritas 3: Mengekstrak frame ${sec + 1} dari ${totalSteps}...`,
@@ -813,20 +776,24 @@ export async function extractVideoToAttachment(
   videoEl.removeAttribute('src');
   videoEl.load();
 
-  // PRIORITAS 5 (Khusus Video): Ekstrak HANYA segmen YES AUDIO & kirim ke Whisper (whisper-large-v3-turbo)
+  // PRIORITAS 4: Tahan popup sampai Whisper selesai mentranskripsi segmen YES AUDIO
   let transcriptionText = '';
   let transcriptionStatus: 'done' | 'skipped' | 'error' = 'skipped';
   let transcriptionError: string | undefined;
 
   if (decodedAudio && yesAudioCount > 0) {
     onProgress(
-      76,
-      'Mentranskripsi segmen YES AUDIO via Whisper...',
-      `Mengirim ${yesAudioCount} detik segmen bersuara (${WHISPER_MODEL_ID})`
+      84,
+      'Menunggu jawaban transkripsi Whisper...',
+      `Memproses ${yesAudioCount} detik segmen YES AUDIO (${WHISPER_MODEL_ID})`
     );
     const yesSegment = await sliceYesAudioToMp3OrWav(decodedAudio, audioTimeline, 16000);
     if (yesSegment) {
-      zip.file(`audio/yes_audio_only.${yesSegment.ext}`, yesSegment.blob);
+      onProgress(
+        90,
+        'Menunggu jawaban transkripsi Whisper...',
+        'Jangan tutup — hasil teks otomatis masuk ke kolom prompt'
+      );
       const txResult = await transcribeWithBluefoxWhisper(
         yesSegment.blob,
         `${baseName}_yes_audio.${yesSegment.ext}`
@@ -841,7 +808,7 @@ export async function extractVideoToAttachment(
     }
   } else {
     onProgress(
-      76,
+      90,
       'Melewati transkripsi suara...',
       hasAudioTrack ? 'Semua detik berstatus NO AUDIO' : 'Video tidak memiliki trek audio yang dapat didekode'
     );
@@ -852,7 +819,6 @@ export async function extractVideoToAttachment(
     source_file: file.name,
     media_type: 'video',
     has_audio: hasAudioTrack,
-    audio_zip_path: audioZipPath,
     format: audioFormat,
     sample_rate: audioSampleRate,
     duration_seconds: Math.round(knownDuration * 100) / 100,
@@ -874,7 +840,7 @@ export async function extractVideoToAttachment(
     frames: extractedFrames.map((f) => ({
       detik: f.detik,
       timestamp: f.timestamp,
-      nama_file_gambar: `frames/${f.nama_file_gambar}`,
+      nama_file_gambar: f.nama_file_gambar,
       ukuran_kb: f.ukuran_kb,
     })),
   };
@@ -892,52 +858,11 @@ export async function extractVideoToAttachment(
     prompt_user: '',
   };
 
-  const timestampsPayload = {
-    source_file: file.name,
-    media_type: 'video',
-    duration_seconds: Math.round(knownDuration * 100) / 100,
-    fps: 1,
-    has_audio: hasAudioTrack,
-    audio_file: audioZipPath,
-    total_frames: extractedFrames.length,
-    yes_audio_seconds: yesAudioCount,
-    no_audio_seconds: noAudioCount,
-    transcription_text: transcriptionText || '',
-    timeline: extractedFrames.map((f, idx) => ({
-      detik: f.detik,
-      timestamp: f.timestamp,
-      nama_file_gambar: `frames/${f.nama_file_gambar}`,
-      ukuran_gambar_kb: f.ukuran_kb,
-      status: audioTimeline[idx]?.status || 'NO AUDIO',
-      status_audio_point: audioTimeline[idx]?.status_audio_point || 'NO AUDIO',
-      rms_level: audioTimeline[idx]?.rms_level || 0,
-    })),
-  };
-
-  if (transcriptionText) {
-    zip.file('transcription.txt', transcriptionText);
-  }
-  zip.file('audio.json', JSON.stringify(audioPayloadJson, null, 2));
-  zip.file('gambar.json', JSON.stringify(imagesPayloadJson, null, 2));
-  zip.file('timestamps.json', JSON.stringify(timestampsPayload, null, 2));
-
-  onProgress(86, 'Mengemas frame JPG, MP3, & transkrip ke JSZip...', 'Membuat arsip .zip di browser');
-
-  const zipBlob = await zip.generateAsync(
-    {
-      type: 'blob',
-      compression: 'DEFLATE',
-      compressionOptions: { level: 6 },
-    },
-    (meta) => {
-      const zipPct = 86 + meta.percent * 0.13;
-      onProgress(Math.round(zipPct), 'Mengemas frame JPG, MP3, & transkrip ke JSZip...', `${Math.round(meta.percent)}%`);
-    }
+  onProgress(
+    100,
+    transcriptionText ? 'Frame JPG & transkrip Whisper siap.' : 'Ekstraksi frame JPG video selesai.',
+    `${extractedFrames.length} frame siap dikirim langsung ke model Vision`
   );
-
-  const zipFileName = `${baseName}_bundle.zip`;
-
-  onProgress(100, 'Ekstraksi video & transkripsi selesai.', 'Menyiapkan arsip ZIP ke Supabase Storage');
 
   return {
     id: `video-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`,
@@ -956,11 +881,6 @@ export async function extractVideoToAttachment(
     audioPayloadJson,
     imagesPayloadJson,
     promptPayloadJson,
-    zipFileName,
-    zipBlob,
-    zipSize: zipBlob.size,
-    storageBucket: 'temp-media',
-    uploadStatus: 'uploading',
   };
 }
 
@@ -999,16 +919,16 @@ export async function extractAudioToAttachment(
   }
 
   // Prioritas 2: Deteksi YES AUDIO & NO AUDIO per detik
-  onProgress(38, 'Prioritas 2: Mendeteksi YES AUDIO & NO AUDIO per detik...', 'Menganalisis gelombang suara per detik');
+  onProgress(40, 'Prioritas 2: Mendeteksi YES AUDIO & NO AUDIO per detik...', 'Menganalisis gelombang suara per detik');
   const audioTimeline = computePerSecondAudioTimeline(decodedAudio, maxSec);
   const yesAudioCount = audioTimeline.filter((t) => t.status === 'YES AUDIO').length;
   const noAudioCount = audioTimeline.filter((t) => t.status === 'NO AUDIO').length;
   callbacks?.onAudioTimelineReady?.(audioTimeline);
 
-  // Prioritas 5: Kirim file audio ke Whisper via Edge Function mp3-transcriptions-bluefox
+  // Prioritas 4: Tahan popup sampai Whisper menjawab
   onProgress(
-    55,
-    'Mentranskripsi audio dengan Whisper...',
+    65,
+    'Menunggu jawaban transkripsi Whisper...',
     `Mengirim ke ${WHISPER_TRANSCRIPTION_FUNCTION_NAME} (${WHISPER_MODEL_ID})`
   );
 
@@ -1021,20 +941,11 @@ export async function extractAudioToAttachment(
   const transcriptionStatus: 'done' | 'error' = txResult.status;
   const transcriptionError = txResult.error;
 
-  const zip = new JSZip();
-  const audioZipPath = `audio/${baseName}.${primaryExt}`;
-  zip.file(audioZipPath, primaryAudioBlob);
-
-  if (transcriptionText) {
-    zip.file('transcription.txt', transcriptionText);
-  }
-
   const audioPayloadJson = {
     file_name: 'audio.json',
     source_file: file.name,
     media_type: 'audio',
     has_audio: true,
-    audio_zip_path: audioZipPath,
     format: primaryFormat,
     duration_seconds: Math.round(knownDuration * 100) / 100,
     yes_audio_seconds: yesAudioCount,
@@ -1067,46 +978,10 @@ export async function extractAudioToAttachment(
     prompt_user: '',
   };
 
-  const timestampsPayload = {
-    source_file: file.name,
-    media_type: 'audio',
-    duration_seconds: Math.round(knownDuration * 100) / 100,
-    fps: 0,
-    has_audio: true,
-    audio_file: audioZipPath,
-    total_frames: 0,
-    yes_audio_seconds: yesAudioCount,
-    no_audio_seconds: noAudioCount,
-    transcription_text: transcriptionText || '',
-    timeline: audioTimeline.map((pt) => ({
-      detik: pt.detik,
-      timestamp: pt.timestamp,
-      nama_file_gambar: null,
-      status: pt.status,
-      status_audio_point: pt.status_audio_point,
-      rms_level: pt.rms_level,
-    })),
-  };
-
-  zip.folder('frames');
-  zip.file('audio.json', JSON.stringify(audioPayloadJson, null, 2));
-  zip.file('gambar.json', JSON.stringify(imagesPayloadJson, null, 2));
-  zip.file('timestamps.json', JSON.stringify(timestampsPayload, null, 2));
-
-  onProgress(82, 'Mengemas audio & transkrip ke JSZip...', 'Membuat arsip .zip di memori browser');
-
-  const zipBlob = await zip.generateAsync({
-    type: 'blob',
-    compression: 'DEFLATE',
-    compressionOptions: { level: 6 },
-  });
-
-  const zipFileName = `${baseName}_bundle.zip`;
-
   onProgress(
     100,
-    transcriptionText ? 'Audio ditranskripsi & dikemas ke ZIP.' : 'Ekstraksi audio ke JSZip selesai.',
-    transcriptionText ? 'Teks transkrip siap dimasukkan ke kolom prompt' : 'Memulai unggah arsip ZIP ke Supabase Storage'
+    transcriptionText ? 'Transkripsi Whisper selesai.' : 'Pemrosesan audio selesai.',
+    transcriptionText ? 'Teks transkrip dimasukkan ke kolom prompt' : file.name
   );
 
   return {
@@ -1126,10 +1001,5 @@ export async function extractAudioToAttachment(
     audioPayloadJson,
     imagesPayloadJson,
     promptPayloadJson,
-    zipFileName,
-    zipBlob,
-    zipSize: zipBlob.size,
-    storageBucket: 'temp-media',
-    uploadStatus: 'uploading',
   };
 }

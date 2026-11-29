@@ -446,6 +446,77 @@ export async function createNewSession(firstPrompt: string = 'Percakapan Baru', 
   return data; // Object sesi baru beserta ID UUID-nya
 }
 
+/**
+ * Memastikan record sesi ada di tabel session_bluefox sebelum Edge Function / message_bluefox
+ * melakukan insert agar tidak memicu foreign key error 23503.
+ */
+export async function ensureSessionExistsInSupabase(
+  sessionId?: string | null,
+  firstPrompt: string = 'Percakapan Baru',
+  knownUserId?: string | null
+): Promise<string> {
+  const validId = getValidUUID(sessionId);
+  const safeTitle = (firstPrompt && firstPrompt.trim())
+    ? (firstPrompt.trim().length > 30 ? firstPrompt.trim().substring(0, 30) + '...' : firstPrompt.trim())
+    : 'Percakapan Baru';
+
+  try {
+    const { data: existing } = await supabase
+      .from('session_bluefox')
+      .select('id')
+      .eq('id', validId)
+      .maybeSingle();
+
+    if (existing?.id) {
+      currentSessionId = existing.id;
+      return existing.id;
+    }
+
+    let resolvedUserId = knownUserId || null;
+    if (!resolvedUserId) {
+      const user = await getLoggedInUser();
+      resolvedUserId = user?.id || null;
+    }
+
+    const payload: Record<string, any> = {
+      id: validId,
+      title: safeTitle,
+    };
+    if (resolvedUserId) {
+      payload.user_id = resolvedUserId;
+    }
+
+    const { data: insertedWithId, error: insertIdErr } = await supabase
+      .from('session_bluefox')
+      .insert([payload])
+      .select('id')
+      .maybeSingle();
+
+    if (!insertIdErr && insertedWithId?.id) {
+      currentSessionId = insertedWithId.id;
+      return insertedWithId.id;
+    }
+
+    // Fallback: biarkan Postgres generate UUID baru jika id kustom ditolak oleh policy/constraint
+    if (resolvedUserId) {
+      const { data: inserted, error: insertErr } = await supabase
+        .from('session_bluefox')
+        .insert([{ user_id: resolvedUserId, title: safeTitle }])
+        .select('id')
+        .maybeSingle();
+
+      if (!insertErr && inserted?.id) {
+        currentSessionId = inserted.id;
+        return inserted.id;
+      }
+    }
+  } catch (err) {
+    console.warn('Info ensureSessionExistsInSupabase:', err);
+  }
+
+  return validId;
+}
+
 // 2. Ambil Semua Daftar Sesi Milik User (Untuk Pindah Perangkat / Sidebar)
 export async function fetchUserSessions() {
   const { data, error } = await supabase
