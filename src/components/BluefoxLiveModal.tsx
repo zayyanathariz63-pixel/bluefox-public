@@ -16,7 +16,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { supabase, supabaseKey, supabaseUrl } from '../lib/supabase';
+import { supabase, supabaseKey } from '../lib/supabase';
 import { cn } from '../lib/utils';
 
 export type BluefoxLiveState = 'IDLE' | 'LISTENING' | 'PROCESSING' | 'SPEAKING';
@@ -67,7 +67,7 @@ interface BluefoxLiveModalProps {
   onSyncMessages?: (sessionId: string) => Promise<void> | void;
 }
 
-const BLUEFOX_LIVE_EDGE_URL = `${supabaseUrl.replace(/\/$/, '')}/functions/v1/bluefox-live`;
+const BLUEFOX_LIVE_EDGE_URL = 'https://jjlanjshpyklqayjzxyy.supabase.co/functions/v1/bluefox-tts';
 
 const VOICE_OPTIONS: LiveVoiceOption[] = [
   { id: 'nadine', label: 'Nadine', character: 'Wanita · Hangat & Alami' },
@@ -688,7 +688,7 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
     silenceStartTimeRef.current = null;
   }, [stopActiveRecorder, stopAudioPlayback, stopRafMonitor]);
 
-  // Panggil Edge Function bluefox-live dengan JSON atau FormData + parsing error detail terstruktur
+  // Panggil Edge Function bluefox-tts dengan JSON atau FormData + parsing error detail terstruktur
   const callBluefoxLiveEdge = useCallback(
     async (
       payload: FormData | Record<string, unknown>,
@@ -719,7 +719,7 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
         if (!res.ok) {
           return {
             ok: false as const,
-            error: `Edge Function bluefox-live mengembalikan status HTTP ${res.status}.`,
+            error: `Edge Function bluefox-tts mengembalikan status HTTP ${res.status}.`,
             detail: {
               stage: options?.stageLabel || 'EDGE_HTTP_ERROR',
               status: res.status,
@@ -771,7 +771,7 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
           error: String(
             parsedJson.error ||
               parsedJson.message ||
-              `Edge Function bluefox-live gagal dengan status HTTP ${res.status}.`
+              `Edge Function bluefox-tts gagal dengan status HTTP ${res.status}.`
           ),
           detail: {
             stage: detailFromEdge?.stage || options?.stageLabel || 'EDGE_HTTP_ERROR',
@@ -1154,7 +1154,7 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
           return;
         }
         const msg = timedOut
-          ? 'Permintaan ke Supabase Edge Function bluefox-live melebihi batas waktu (150 detik).'
+          ? 'Permintaan ke Supabase Edge Function bluefox-tts melebihi batas waktu (150 detik).'
           : err?.message || 'Gagal berkomunikasi dengan layanan Bluefox Live.';
         setStructuredError(msg, {
           stage: timedOut ? 'EDGE_TIMEOUT' : 'EDGE_NETWORK',
@@ -1493,7 +1493,7 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
         // Abaikan jika browser tidak mengizinkan silent unlock
       }
 
-      // 3. Pakai sesi aktif dari session_bluefox atau buat baru lewat bluefox-live
+      // 3. Pakai sesi aktif dari session_bluefox atau buat baru lewat bluefox-tts
       let targetSessionId = sessionIdRef.current || activeSessionId || null;
       if (targetSessionId) {
         const { data: existingRow } = await supabase
@@ -1644,7 +1644,7 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
         ? 'Mengirim otomatis saat jeda selesai...'
         : 'Bicara secara alami, jeda 1.5 detik akan mengirim otomatis'
       : liveState === 'PROCESSING'
-      ? 'Memproses suara melalui Edge Function bluefox-live'
+      ? 'Memproses suara melalui Edge Function bluefox-tts'
       : isAiAudioMuted
       ? 'Ketuk Orb untuk menyalakan kembali suara AI'
       : 'Ketuk Orb untuk mematikan suara AI, atau sela di bawah';
