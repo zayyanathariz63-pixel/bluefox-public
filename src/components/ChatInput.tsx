@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
-import { Send, Loader2, Square, Link2, MoreHorizontal, Mic, Upload, X, Eye, AlertTriangle, Clock, Film, Music, FileText, Globe, ExternalLink, Square as StopCircle, Image as ImageIcon, Video as VideoIcon, Code2, Sparkles, Clipboard, Play, FileCode, ChevronDown, Check, Cpu, Volume2, VolumeX } from 'lucide-react';
+import { Send, Loader2, Square, Link2, MoreHorizontal, Mic, Upload, X, Eye, AlertTriangle, Clock, Film, Music, FileText, Globe, ExternalLink, Square as StopCircle, Image as ImageIcon, Video as VideoIcon, Code2, Sparkles, Clipboard, Play, FileCode, ChevronDown, Check, Cpu, Volume2, VolumeX, AudioLines } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { AudioSecondStatus, Connector, MediaAttachment } from '../types';
 import { AnimatePresence, motion } from 'motion/react';
@@ -38,6 +38,7 @@ interface ChatInputProps {
   disabled?: boolean;
   onOpenMotionManual?: () => void;
   onOpenMotionPanel?: () => void;
+  onOpenBluefoxLive?: () => void;
   appStyle?: AppStyle;
   selectedMotionModel?: string;
   onSelectMotionModel?: (modelId: string) => void;
@@ -72,6 +73,7 @@ export function ChatInput({
   disabled,
   onOpenMotionManual,
   onOpenMotionPanel,
+  onOpenBluefoxLive,
   appStyle: propAppStyle,
   selectedMotionModel: propSelectedMotionModel,
   onSelectMotionModel,
@@ -1266,7 +1268,17 @@ export function ChatInput({
       }
     }
 
+    const isMobileTouchKeyboard =
+      typeof window !== 'undefined' &&
+      (Boolean(window.matchMedia?.('(pointer: coarse)')?.matches) ||
+        window.innerWidth < 768 ||
+        /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent || ''));
+
     if (e.key === 'Enter' && !e.shiftKey) {
+      // Pada keyboard HP/mobile, klik tombol panah/Enter harus menambah baris baru, bukan langsung mengirim
+      if (isMobileTouchKeyboard) {
+        return;
+      }
       e.preventDefault();
       handleSubmit(e);
     }
@@ -2244,6 +2256,7 @@ export function ChatInput({
                     value={input}
                     onChange={(e) => handleInputChange(e.target.value)}
                     onKeyDown={handleKeyDown}
+                    enterKeyHint="enter"
                     placeholder={
                       disabled 
                         ? (lang === 'id' ? "Kuota penuh, silakan reset kuota." : "Usage limit reached, please reset.") 
@@ -2255,7 +2268,9 @@ export function ChatInput({
                     }
                     className={cn(
                       "w-full max-h-[150px] sm:max-h-[200px] bg-transparent resize-none px-2 py-3.5 sm:py-4 focus:outline-none focus:ring-0 border-none m-0 text-[15px] sm:text-base leading-relaxed overflow-y-auto",
-                      showMotionModelPicker ? "pr-44 sm:pr-56" : "pr-20 sm:pr-24",
+                      showMotionModelPicker
+                        ? (onOpenBluefoxLive ? "pr-52 sm:pr-64" : "pr-44 sm:pr-56")
+                        : (onOpenBluefoxLive ? "pr-28 sm:pr-32" : "pr-20 sm:pr-24"),
                       isBlueRilis ? "text-white placeholder:text-slate-400/80" : "text-slate-800 placeholder:text-slate-400"
                     )}
                     rows={1}
@@ -2295,21 +2310,43 @@ export function ChatInput({
                 <Send className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
               </button>
             ) : (
-              /* SAAT NORMAL: TOMBOL MIKROFON */
-              <button
-                type="button"
-                onClick={handleStartVoice}
-                disabled={isLoading || disabled}
-                className={cn(
-                  "flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-xl outline-none transition-colors",
-                  (isLoading || disabled) 
-                    ? (isBlueRilis ? "bg-slate-800/40 text-slate-600 cursor-not-allowed" : "bg-slate-100 text-slate-400 cursor-not-allowed") 
-                    : (isBlueRilis ? "bg-slate-800/60 backdrop-blur-md border border-blue-400/20 text-slate-300 hover:text-white hover:bg-slate-700/60 cursor-pointer" : "bg-slate-100 text-slate-600 hover:text-slate-900 cursor-pointer hover:bg-slate-200")
+              /* SAAT NORMAL: TOMBOL MIKROFON & BLUEFOX LIVE */
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleStartVoice}
+                  disabled={isLoading || disabled}
+                  className={cn(
+                    "flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-xl outline-none transition-colors",
+                    (isLoading || disabled) 
+                      ? (isBlueRilis ? "bg-slate-800/40 text-slate-600 cursor-not-allowed" : "bg-slate-100 text-slate-400 cursor-not-allowed") 
+                      : (isBlueRilis ? "bg-slate-800/60 backdrop-blur-md border border-blue-400/20 text-slate-300 hover:text-white hover:bg-slate-700/60 cursor-pointer" : "bg-slate-100 text-slate-600 hover:text-slate-900 cursor-pointer hover:bg-slate-200")
+                  )}
+                  title={lang === 'id' ? "Bicara (Input Suara)" : "Voice input"}
+                >
+                  <Mic className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
+                </button>
+
+                {onOpenBluefoxLive && (
+                  <button
+                    type="button"
+                    onClick={onOpenBluefoxLive}
+                    disabled={isLoading || disabled}
+                    className={cn(
+                      "flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-xl outline-none transition-all",
+                      (isLoading || disabled)
+                        ? (isBlueRilis ? "bg-slate-800/40 text-slate-600 cursor-not-allowed" : "bg-slate-100 text-slate-400 cursor-not-allowed")
+                        : (isBlueRilis
+                            ? "bg-indigo-500/25 backdrop-blur-md border border-indigo-400/35 text-sky-300 hover:text-white hover:bg-indigo-500/40 cursor-pointer"
+                            : "bg-slate-900 text-white hover:bg-slate-800 cursor-pointer shadow-xs")
+                    )}
+                    title={lang === 'id' ? "Bluefox Live (Percakapan Suara Real-Time)" : "Bluefox Live (Real-Time Voice)"}
+                    aria-label="Buka Bluefox Live"
+                  >
+                    <AudioLines className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
+                  </button>
                 )}
-                title={lang === 'id' ? "Bicara (Input Suara)" : "Voice input"}
-              >
-                <Mic className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
-              </button>
+              </div>
             )}
 
             {/* Tombol Pilihan Model AI Motion: HANYA MUNCUL KETIKA USER KETIK @motion ATAU MODE @motion AKTIF */}

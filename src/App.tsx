@@ -24,6 +24,7 @@ import { ChooseAccountModal } from './components/ChooseAccountModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { HalloweenEasterEgg, EasterEggType } from './components/HalloweenEasterEgg';
 import { RoleBadgePill } from './components/RoleBadgePill';
+import { BluefoxLiveModal } from './components/BluefoxLiveModal';
 import { 
   SavedAccount, 
   recordCurrentSession, 
@@ -601,6 +602,7 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [customInstruction, setCustomInstruction] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [isBluefoxLiveOpen, setIsBluefoxLiveOpen] = useState(false);
   const [mediaUploadWaitMessage, setMediaUploadWaitMessage] = useState<string | null>(null);
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
   const [sharedAccessMode, setSharedAccessMode] = useState<ShareMode | null>(null);
@@ -3964,6 +3966,7 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
               disabled={isUsageLimitReached}
               onOpenMotionManual={() => setIsMotionManualModalOpen(true)}
               onOpenMotionPanel={() => setIsMotionPanelOpen(true)}
+              onOpenBluefoxLive={() => setIsBluefoxLiveOpen(true)}
               appStyle={appStyle}
               user={user}
               sessionId={currentSessionId || undefined}
@@ -5327,6 +5330,14 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
       <HalloweenEasterEgg
         type={activeHalloweenEasterEgg}
         onComplete={() => setActiveHalloweenEasterEgg(null)}
+      />
+
+      {/* Mode Percakapan Suara Real-Time: Bluefox Live */}
+      <BluefoxLiveModal
+        isOpen={isBluefoxLiveOpen}
+        onClose={() => setIsBluefoxLiveOpen(false)}
+        userId={user?.id}
+        userName={user?.name}
       />
     </div>
       )}
