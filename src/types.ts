@@ -6,6 +6,14 @@ export interface ExtractedFrameData {
   dataUrl: string;
 }
 
+export interface AudioSecondStatus {
+  detik: number;
+  timestamp: string;
+  status: 'YES AUDIO' | 'NO AUDIO';
+  status_audio_point: string;
+  rms_level: number;
+}
+
 export interface MediaAttachment {
   id?: string;
   url: string;
@@ -16,6 +24,12 @@ export interface MediaAttachment {
   textContent?: string;
   pageCount?: number;
   extractedFrames?: ExtractedFrameData[];
+  audioTimeline?: AudioSecondStatus[];
+  yesAudioCount?: number;
+  noAudioCount?: number;
+  transcriptionText?: string;
+  transcriptionStatus?: 'idle' | 'transcribing' | 'done' | 'skipped' | 'error';
+  transcriptionError?: string;
   audioPayloadJson?: Record<string, any>;
   imagesPayloadJson?: Record<string, any>;
   promptPayloadJson?: Record<string, any>;

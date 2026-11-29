@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
-import { Send, Loader2, Square, Link2, MoreHorizontal, Mic, Upload, X, Eye, AlertTriangle, Clock, Film, Music, FileText, Globe, ExternalLink, Square as StopCircle, Image as ImageIcon, Video as VideoIcon, Code2, Sparkles, Clipboard, Play, FileCode, ChevronDown, Check, Cpu } from 'lucide-react';
+import { Send, Loader2, Square, Link2, MoreHorizontal, Mic, Upload, X, Eye, AlertTriangle, Clock, Film, Music, FileText, Globe, ExternalLink, Square as StopCircle, Image as ImageIcon, Video as VideoIcon, Code2, Sparkles, Clipboard, Play, FileCode, ChevronDown, Check, Cpu, Volume2, VolumeX } from 'lucide-react';
 import { cn } from '../lib/utils';
-import { Connector, MediaAttachment } from '../types';
+import { AudioSecondStatus, Connector, MediaAttachment } from '../types';
 import { AnimatePresence, motion } from 'motion/react';
 import { useLanguage } from '../lib/i18n';
 import { TriggerCommandModal } from './TriggerCommandModal';
@@ -173,7 +173,9 @@ export function ChatInput({
     status: string;
     subStatus?: string;
     fileName?: string;
+    audioTimeline?: AudioSecondStatus[];
   }>({ isOpen: false, progress: 0, status: '' });
+  const [timelinePreviewMedia, setTimelinePreviewMedia] = useState<MediaAttachment | null>(null);
   const [errorModal, setErrorModal] = useState<CustomErrorModal | null>(null);
   const [domainConfirmTarget, setDomainConfirmTarget] = useState<DetectedDomain | null>(null);
   const [actionToast, setActionToast] = useState<string | null>(null);
@@ -511,28 +513,50 @@ export function ChatInput({
               status: avKind === 'video' ? 'Memulai ekstraksi video...' : 'Memulai pemrosesan audio...',
               subStatus: 'Menyiapkan proses di perangkat',
               fileName: file.name,
+              audioTimeline: undefined,
             });
+
+            const extractCallbacks = {
+              onAudioTimelineReady: (timeline: AudioSecondStatus[]) => {
+                setExtractProgress((prev) => ({
+                  ...prev,
+                  audioTimeline: timeline,
+                }));
+              },
+            };
 
             const extractedAttachment =
               avKind === 'video'
-                ? await extractVideoToAttachment(file, duration, (pct, st, sub) => {
-                    setExtractProgress({
-                      isOpen: true,
-                      progress: pct,
-                      status: st,
-                      subStatus: sub,
-                      fileName: file.name,
-                    });
-                  })
-                : await extractAudioToAttachment(file, duration, (pct, st, sub) => {
-                    setExtractProgress({
-                      isOpen: true,
-                      progress: pct,
-                      status: st,
-                      subStatus: sub,
-                      fileName: file.name,
-                    });
-                  });
+                ? await extractVideoToAttachment(
+                    file,
+                    duration,
+                    (pct, st, sub) => {
+                      setExtractProgress((prev) => ({
+                        ...prev,
+                        isOpen: true,
+                        progress: pct,
+                        status: st,
+                        subStatus: sub,
+                        fileName: file.name,
+                      }));
+                    },
+                    extractCallbacks
+                  )
+                : await extractAudioToAttachment(
+                    file,
+                    duration,
+                    (pct, st, sub) => {
+                      setExtractProgress((prev) => ({
+                        ...prev,
+                        isOpen: true,
+                        progress: pct,
+                        status: st,
+                        subStatus: sub,
+                        fileName: file.name,
+                      }));
+                    },
+                    extractCallbacks
+                  );
 
             if (extractedAttachment.id && extractedAttachment.zipBlob) {
               startMediaZipUpload(
@@ -540,6 +564,34 @@ export function ChatInput({
                 extractedAttachment.zipBlob,
                 MEDIA_STORAGE_BUCKET
               ).catch(() => {});
+            }
+
+            // Untuk Audio / MP3: masukkan hasil transkripsi Whisper otomatis ke kolom input prompt
+            if (avKind === 'audio' && extractedAttachment.transcriptionText) {
+              const txText = extractedAttachment.transcriptionText;
+              setInput((prev) => {
+                if (!prev || !prev.trim()) return txText;
+                return `${prev.trim()}\n\n${txText}`;
+              });
+              setActionToast(`Transkrip Whisper dari "${file.name}" dimasukkan ke kolom prompt.`);
+              setTimeout(() => setActionToast(null), 4000);
+              if (textareaRef.current) {
+                setTimeout(() => {
+                  if (textareaRef.current) {
+                    textareaRef.current.style.height = 'auto';
+                    textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 200)}px`;
+                    textareaRef.current.focus();
+                  }
+                }, 50);
+              }
+            } else if (avKind === 'video' && extractedAttachment.transcriptionText) {
+              setActionToast(
+                `Transkrip segmen YES AUDIO (${extractedAttachment.yesAudioCount ?? 0}s) siap digabung ke analisis video.`
+              );
+              setTimeout(() => setActionToast(null), 4000);
+            } else if (extractedAttachment.transcriptionStatus === 'error' && extractedAttachment.transcriptionError) {
+              setActionToast(`Info transkripsi: ${extractedAttachment.transcriptionError}`);
+              setTimeout(() => setActionToast(null), 4500);
             }
 
             newAttachments.push(extractedAttachment);
@@ -551,7 +603,7 @@ export function ChatInput({
               fileName: file.name,
             });
           } finally {
-            setExtractProgress({ isOpen: false, progress: 0, status: '' });
+            setExtractProgress({ isOpen: false, progress: 0, status: '', audioTimeline: undefined });
           }
           continue;
         }
@@ -1235,7 +1287,109 @@ export function ChatInput({
         status={extractProgress.status}
         subStatus={extractProgress.subStatus}
         fileName={extractProgress.fileName}
+        audioTimeline={extractProgress.audioTimeline}
       />
+
+      {/* POPUP DETAIL TIMELINE YES/NO AUDIO & TRANSKRIP WHISPER */}
+      <AnimatePresence>
+        {timelinePreviewMedia && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setTimelinePreviewMedia(null)}
+              className="fixed inset-0 bg-slate-900/70 backdrop-blur-sm"
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.94, y: 14 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.94, y: 14 }}
+              className="relative z-10 w-full max-w-lg bg-white border border-slate-200 rounded-3xl p-5 sm:p-6 shadow-2xl text-slate-900 overflow-hidden"
+            >
+              <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-base font-bold text-slate-900 truncate">
+                    {timelinePreviewMedia.name}
+                  </h3>
+                  <p className="text-[11px] text-slate-500 mt-0.5 font-mono">
+                    YES AUDIO: {timelinePreviewMedia.yesAudioCount ?? 0}s · NO AUDIO: {timelinePreviewMedia.noAudioCount ?? 0}s
+                    {timelinePreviewMedia.type === 'video' && timelinePreviewMedia.extractedFrames
+                      ? ` · ${timelinePreviewMedia.extractedFrames.length} Frame JPG`
+                      : ''}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setTimelinePreviewMedia(null)}
+                  className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              {timelinePreviewMedia.transcriptionText && (
+                <div className="mt-3 p-3 rounded-2xl bg-blue-50/70 border border-blue-200">
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <span className="text-[11px] font-bold text-blue-800 uppercase tracking-wider">
+                      Transkripsi Whisper (whisper-large-v3-turbo)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const txt = timelinePreviewMedia.transcriptionText || '';
+                        setInput((prev) => (!prev.trim() ? txt : `${prev.trim()}\n\n${txt}`));
+                        setTimelinePreviewMedia(null);
+                        setActionToast('Transkripsi dimasukkan ke kolom prompt.');
+                        setTimeout(() => setActionToast(null), 3000);
+                      }}
+                      className="text-[11px] font-semibold text-blue-700 hover:text-blue-900 bg-white border border-blue-200 px-2 py-0.5 rounded-lg cursor-pointer"
+                    >
+                      Masukkan ke Prompt
+                    </button>
+                  </div>
+                  <p className="text-xs text-slate-800 whitespace-pre-wrap max-h-28 overflow-y-auto leading-relaxed">
+                    {timelinePreviewMedia.transcriptionText}
+                  </p>
+                </div>
+              )}
+
+              {timelinePreviewMedia.audioTimeline && timelinePreviewMedia.audioTimeline.length > 0 && (
+                <div className="mt-3">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                    Status Audio Per Detik
+                  </div>
+                  <div className="max-h-56 overflow-y-auto rounded-2xl border border-slate-200 divide-y divide-slate-100 bg-slate-50/60">
+                    {timelinePreviewMedia.audioTimeline.map((pt) => {
+                      const isYes = pt.status === 'YES AUDIO';
+                      return (
+                        <div
+                          key={pt.detik}
+                          className="flex items-center justify-between px-3 py-1.5 text-xs font-mono tabular-nums"
+                        >
+                          <span className="text-slate-700">
+                            Detik {pt.detik} <span className="text-slate-400">({pt.timestamp})</span>
+                          </span>
+                          <span
+                            className={
+                              isYes
+                                ? 'inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 font-bold text-[10px]'
+                                : 'inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-200 text-slate-600 font-semibold text-[10px]'
+                            }
+                          >
+                            {isYes ? <Volume2 size={11} /> : <VolumeX size={11} />}
+                            {pt.status}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* POPUP PERINGATAN KUSTOM YANG ELEGAN (ANTI-BROWSER ALERT) */}
       <AnimatePresence>
@@ -1751,6 +1905,20 @@ export function ChatInput({
                             : `Berkas • ${(item.size ? (item.size / 1024).toFixed(0) : 0)} KB`
                           }
                         </span>
+                        {(isVid || isAud) && item.audioTimeline && item.audioTimeline.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setTimelinePreviewMedia(item)}
+                            className="mt-0.5 inline-flex items-center gap-1 text-[10px] font-mono text-blue-600 hover:text-blue-800 truncate text-left cursor-pointer"
+                            title="Lihat daftar YES AUDIO / NO AUDIO & Transkrip"
+                          >
+                            <Volume2 size={10} className="shrink-0" />
+                            <span className="truncate">
+                              YES {item.yesAudioCount ?? 0}s / NO {item.noAudioCount ?? 0}s
+                              {item.transcriptionText ? ' • Transkrip' : ''}
+                            </span>
+                          </button>
+                        )}
                       </div>
 
                       <button

@@ -1,5 +1,6 @@
 import { motion, AnimatePresence } from 'motion/react';
-import { Rocket } from 'lucide-react';
+import { Rocket, Volume2, VolumeX } from 'lucide-react';
+import { AudioSecondStatus } from '../types';
 
 interface MediaExtractProgressModalProps {
   isOpen: boolean;
@@ -7,6 +8,7 @@ interface MediaExtractProgressModalProps {
   status: string;
   subStatus?: string;
   fileName?: string;
+  audioTimeline?: AudioSecondStatus[];
 }
 
 export function MediaExtractProgressModal({
@@ -15,8 +17,11 @@ export function MediaExtractProgressModal({
   status,
   subStatus,
   fileName,
+  audioTimeline,
 }: MediaExtractProgressModalProps) {
   const clampedProgress = Math.max(0, Math.min(100, Math.round(progress)));
+  const yesCount = audioTimeline ? audioTimeline.filter((t) => t.status === 'YES AUDIO').length : 0;
+  const noCount = audioTimeline ? audioTimeline.filter((t) => t.status === 'NO AUDIO').length : 0;
 
   return (
     <AnimatePresence>
@@ -30,26 +35,26 @@ export function MediaExtractProgressModal({
             className="fixed inset-0 bg-slate-500/75 dark:bg-slate-800/80 backdrop-blur-sm"
           />
 
-          {/* Popup di bagian tengah dengan roket terbang & progress bar di bawahnya */}
+          {/* Popup di bagian tengah dengan roket terbang & progress bar + daftar YES AUDIO / NO AUDIO */}
           <motion.div
             initial={{ opacity: 0, scale: 0.92, y: 16 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.92, y: 16 }}
             transition={{ type: 'spring', damping: 24, stiffness: 300 }}
-            className="relative z-10 w-full max-w-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-3xl p-6 sm:p-8 shadow-2xl text-center overflow-hidden"
+            className="relative z-10 w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-3xl p-6 sm:p-7 shadow-2xl text-center overflow-hidden"
           >
             {/* Area Roket Terbang */}
-            <div className="relative h-28 flex items-center justify-center mb-4">
+            <div className="relative h-24 flex items-center justify-center mb-3">
               {/* Garis angin/kecepatan vertikal halus */}
               <motion.div
                 animate={{ y: [0, 18], opacity: [0.2, 0.7, 0] }}
                 transition={{ repeat: Infinity, duration: 0.7, ease: 'linear' }}
-                className="absolute left-1/3 top-4 w-0.5 h-6 rounded-full bg-slate-300 dark:bg-slate-600"
+                className="absolute left-1/3 top-3 w-0.5 h-6 rounded-full bg-slate-300 dark:bg-slate-600"
               />
               <motion.div
                 animate={{ y: [0, 22], opacity: [0.2, 0.6, 0] }}
                 transition={{ repeat: Infinity, duration: 0.55, delay: 0.25, ease: 'linear' }}
-                className="absolute right-1/3 top-6 w-0.5 h-5 rounded-full bg-slate-300 dark:bg-slate-600"
+                className="absolute right-1/3 top-5 w-0.5 h-5 rounded-full bg-slate-300 dark:bg-slate-600"
               />
 
               {/* Roket Terbang */}
@@ -65,8 +70,8 @@ export function MediaExtractProgressModal({
                 }}
                 className="relative flex flex-col items-center"
               >
-                <div className="w-16 h-16 rounded-2xl bg-blue-50 dark:bg-blue-950/70 border border-blue-200 dark:border-blue-800 flex items-center justify-center text-blue-600 dark:text-blue-400 shadow-sm">
-                  <Rocket size={34} className="-rotate-45" />
+                <div className="w-14 h-14 rounded-2xl bg-blue-50 dark:bg-blue-950/70 border border-blue-200 dark:border-blue-800 flex items-center justify-center text-blue-600 dark:text-blue-400 shadow-sm">
+                  <Rocket size={30} className="-rotate-45" />
                 </div>
                 {/* Ekor pendorong roket */}
                 <motion.div
@@ -79,7 +84,7 @@ export function MediaExtractProgressModal({
                     duration: 0.35,
                     ease: 'easeInOut',
                   }}
-                  className="w-3 h-4 mt-1 rounded-b-full bg-gradient-to-b from-amber-400 via-orange-500 to-transparent origin-top"
+                  className="w-3 h-3.5 mt-1 rounded-b-full bg-gradient-to-b from-amber-400 via-orange-500 to-transparent origin-top"
                 />
               </motion.div>
             </div>
@@ -95,7 +100,7 @@ export function MediaExtractProgressModal({
             )}
 
             {/* Bar Progres di bawah roket */}
-            <div className="mt-5">
+            <div className="mt-4">
               <div className="w-full h-3 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden border border-slate-200/80 dark:border-slate-700">
                 <motion.div
                   className="h-full bg-blue-600 rounded-full"
@@ -113,6 +118,54 @@ export function MediaExtractProgressModal({
                 </span>
               </div>
             </div>
+
+            {/* Daftar Status Per Detik: YES AUDIO & NO AUDIO */}
+            {audioTimeline && audioTimeline.length > 0 && (
+              <div className="mt-4 pt-3 border-t border-slate-200 dark:border-slate-800 text-left">
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                    Deteksi Audio Per Detik
+                  </span>
+                  <div className="flex items-center gap-1.5 text-[10px] font-mono tabular-nums">
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-semibold">
+                      <Volume2 size={11} />
+                      {yesCount} YES
+                    </span>
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700 font-semibold">
+                      <VolumeX size={11} />
+                      {noCount} NO
+                    </span>
+                  </div>
+                </div>
+
+                <div className="max-h-36 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 divide-y divide-slate-200/70 dark:divide-slate-800/70">
+                  {audioTimeline.map((pt) => {
+                    const isYes = pt.status === 'YES AUDIO';
+                    return (
+                      <div
+                        key={pt.detik}
+                        className="flex items-center justify-between px-2.5 py-1.5 text-[11px] font-mono tabular-nums"
+                      >
+                        <div className="flex items-center gap-2 text-slate-700 dark:text-slate-300">
+                          <span className="font-semibold">Detik {pt.detik}</span>
+                          <span className="text-slate-400">({pt.timestamp})</span>
+                        </div>
+                        <span
+                          className={
+                            isYes
+                              ? 'inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100/90 dark:bg-emerald-900/50 text-emerald-800 dark:text-emerald-300 font-bold text-[10px]'
+                              : 'inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-400 font-semibold text-[10px]'
+                          }
+                        >
+                          {isYes ? <Volume2 size={10} /> : <VolumeX size={10} />}
+                          {pt.status}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </motion.div>
         </div>
       )}

@@ -2751,15 +2751,30 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
       if (primaryMediaBundle && storageUploadResult) {
         const frameCount = primaryMediaBundle.extractedFrames?.length || 0;
         const durationSec = Math.round((primaryMediaBundle.duration || 0) * 100) / 100;
+        const timelineList = primaryMediaBundle.audioTimeline || [];
+        const yesCount = primaryMediaBundle.yesAudioCount ?? timelineList.filter(t => t.status === 'YES AUDIO').length;
+        const noCount = primaryMediaBundle.noAudioCount ?? timelineList.filter(t => t.status === 'NO AUDIO').length;
+        const timelineLines = timelineList.length > 0
+          ? timelineList.map(t => `  - ${t.timestamp} (detik ${t.detik}): ${t.status}`).join('\n')
+          : '  - Tidak ada data timeline audio';
+
         const specialMediaPrompt = [
           '[INSTRUKSI KHUSUS PEMROSESAN ARSIP MEDIA SUPABASE STORAGE]',
-          `Pengguna melampirkan paket media ${primaryMediaBundle.type === 'video' ? 'video (frame 1 FPS + audio + timestamps.json)' : 'audio + timestamps.json'} dalam arsip ZIP di Supabase Storage.`,
+          `Pengguna melampirkan paket media ${primaryMediaBundle.type === 'video' ? 'video (frame 1 FPS + audio MP3 + timestamps.json)' : 'audio MP3 + timestamps.json'} dalam arsip ZIP di Supabase Storage.`,
           `- bucket_name: ${storageUploadResult.bucket_name}`,
           `- file_path: ${storageUploadResult.file_path}`,
           `- source_file: ${primaryMediaBundle.name}`,
           `- duration_seconds: ${durationSec}`,
           `- total_frames: ${frameCount}`,
-          '- struktur_arsip_zip: folder frames/ (gambar JPG 100-300 KB), folder audio/ (audio track), dan timestamps.json.',
+          `- deteksi_audio_per_detik: ${yesCount} detik YES AUDIO, ${noCount} detik NO AUDIO`,
+          '- struktur_arsip_zip: folder frames/ (gambar JPG 100-300 KB), folder audio/ (audio MP3 hasil konversi lamejs), transcription.txt, dan timestamps.json.',
+          '',
+          primaryMediaBundle.transcriptionText
+            ? `[HASIL TRANSKRIPSI WHISPER (whisper-large-v3-turbo - Segmen YES AUDIO)]\n"""\n${primaryMediaBundle.transcriptionText}\n"""`
+            : '[HASIL TRANSKRIPSI WHISPER]: Tidak ada ucapan/suara yang tertranskripsi atau audio berstatus NO AUDIO.',
+          '',
+          '[TIMELINE STATUS AUDIO PER DETIK]',
+          timelineLines,
           '',
           `Instruksi / Prompt Pengguna:`,
           promptForMedia,
@@ -2903,6 +2918,8 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
         chatPayload.media_type = primaryMediaBundle.type;
         chatPayload.zip_file_name = primaryMediaBundle.zipFileName || 'media_bundle.zip';
         chatPayload.zip_size = storageUploadResult.size;
+        chatPayload.transcription_text = primaryMediaBundle.transcriptionText || null;
+        chatPayload.audio_timeline = primaryMediaBundle.audioTimeline || [];
         chatPayload.media_storage = {
           bucket_name: storageUploadResult.bucket_name,
           file_path: storageUploadResult.file_path,
@@ -2910,6 +2927,10 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
           media_type: primaryMediaBundle.type,
           duration_seconds: primaryMediaBundle.duration || 0,
           total_frames: primaryMediaBundle.extractedFrames?.length || 0,
+          yes_audio_seconds: primaryMediaBundle.yesAudioCount ?? 0,
+          no_audio_seconds: primaryMediaBundle.noAudioCount ?? 0,
+          transcription_text: primaryMediaBundle.transcriptionText || null,
+          audio_timeline: primaryMediaBundle.audioTimeline || [],
         };
         if (primaryMediaBundle.id) {
           clearMediaZipUploadRecord(primaryMediaBundle.id);
