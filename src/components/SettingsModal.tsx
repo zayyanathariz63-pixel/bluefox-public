@@ -5,7 +5,7 @@ import {
   Camera, Clock, Calendar, Globe, Sparkles, Check,
   Key, Plus, Trash2, Eye, EyeOff, Copy, AlertCircle, Layers, ExternalLink, RotateCcw,
   HardDrive, AlertTriangle, Image as ImageIcon, Video as VideoIcon, Loader2,
-  Share2, GitFork, Pencil, Radio, Palette, Lock, Unlock, Zap, ChevronRight
+  Share2, GitFork, Pencil, Radio, Palette, Lock, Unlock, Zap, ChevronRight, AudioLines
 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { IntegrationsPage } from './IntegrationsPage';
@@ -57,6 +57,13 @@ import {
   formatDiscountedPercent,
   GTA_SEASON_PASS_EVENT,
 } from '../lib/gtaSeasonPass';
+import {
+  BLUEFOX_LIVE_TTS_OPTIONS,
+  BLUEFOX_LIVE_VOICE_OPTIONS,
+  getSavedBluefoxLiveTtsModel,
+  getSavedBluefoxLiveVoiceId,
+  saveBluefoxLiveConfig,
+} from '../lib/bluefoxLiveConfig';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -78,7 +85,7 @@ interface SettingsModalProps {
   appStyle?: AppStyle;
 }
 
-type SubView = 'menu' | 'account' | 'activity' | 'usage' | 'personalization' | 'connected_apps' | 'integrations' | 'language' | 'delete' | 'share_chat' | 'remote_control' | 'redeem' | 'style_app';
+type SubView = 'menu' | 'account' | 'activity' | 'usage' | 'personalization' | 'connected_apps' | 'integrations' | 'language' | 'delete' | 'share_chat' | 'remote_control' | 'redeem' | 'style_app' | 'bluefox_live';
 
 export function SettingsModal({ 
   isOpen, 
@@ -139,10 +146,15 @@ export function SettingsModal({
   const [activeDiscountPct, setActiveDiscountPct] = useState<number>(() => getActiveQuotaDiscountPercent());
   const [gtaBuffTimer, setGtaBuffTimer] = useState<string>(() => formatGtaBuffRemaining());
 
+  const [liveTtsModel, setLiveTtsModel] = useState<string>(() => getSavedBluefoxLiveTtsModel());
+  const [liveVoiceId, setLiveVoiceId] = useState<string>(() => getSavedBluefoxLiveVoiceId());
+
   useEffect(() => {
     if (isOpen) {
       setCurrentView('menu');
       setIsSessionPassOpen(false);
+      setLiveTtsModel(getSavedBluefoxLiveTtsModel());
+      setLiveVoiceId(getSavedBluefoxLiveVoiceId());
     }
   }, [isOpen]);
 
@@ -713,6 +725,32 @@ export function SettingsModal({
                   </div>
                 </button>
 
+                {/* 6.6.1 Suara Bluefox Live (Khusus Admin Badge) */}
+                {isAdmin && (
+                  <button
+                    onClick={() => setCurrentView('bluefox_live')}
+                    className="w-full text-left flex items-start gap-4 py-4 px-4 rounded-2xl border border-transparent hover:border-slate-200 hover:bg-slate-50/80 active:bg-slate-100 transition-all group cursor-pointer"
+                  >
+                    <div className="mt-1 flex-shrink-0 text-slate-400 group-hover:text-blue-600 transition-colors p-2 rounded-xl bg-slate-100 group-hover:bg-blue-50">
+                      <AudioLines size={20} strokeWidth={2} />
+                    </div>
+                    <div className="flex-1">
+                      <div className="flex items-center gap-2">
+                        <h3 className="text-[17px] font-semibold text-slate-900 group-hover:text-blue-600 transition-colors">
+                          Suara Bluefox Live
+                        </h3>
+                        <span className="text-[10px] font-bold uppercase bg-amber-500/15 text-amber-700 border border-amber-500/30 px-2 py-0.5 rounded-full font-mono flex items-center gap-1 shadow-2xs">
+                          <ShieldCheck size={11} className="text-amber-600" />
+                          Admin
+                        </span>
+                      </div>
+                      <p className="text-sm text-slate-500 mt-0.5">
+                        {lang === 'id' ? 'Pilih model TTS dan karakter suara untuk Bluefox Live' : 'Choose TTS model and Voice ID for Bluefox Live'}
+                      </p>
+                    </div>
+                  </button>
+                )}
+
                 {/* 6.7 Platform Integrasi MCP */}
                 <button
                   onClick={() => setCurrentView('integrations')}
@@ -869,6 +907,7 @@ export function SettingsModal({
                   {currentView === 'share_chat' && (lang === 'id' ? 'Share chat' : 'Share chat')}
                   {currentView === 'redeem' && t.redeemCode}
                   {currentView === 'style_app' && t.styleApp}
+                  {currentView === 'bluefox_live' && 'Suara Bluefox Live'}
                 </span>
               </div>
 
@@ -2516,6 +2555,96 @@ export function SettingsModal({
                             </button>
                           </div>
                         )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* View: BLUEFOX LIVE VOICE & TTS SETTINGS (Khusus Admin) */}
+                {currentView === 'bluefox_live' && isAdmin && (
+                  <div className="space-y-6 animate-in fade-in slide-in-from-bottom-3 duration-300">
+                    <div>
+                      <h3 className="text-2xl font-bold text-slate-900 mb-1">
+                        {lang === 'id' ? 'Suara Bluefox Live' : 'Bluefox Live Voice'}
+                      </h3>
+                      <p className="text-slate-500 text-sm">
+                        {lang === 'id'
+                          ? 'Pilih model TTS dan Voice ID yang digunakan saat mode Bluefox Live aktif.'
+                          : 'Select the TTS model and Voice ID used when Bluefox Live is active.'}
+                      </p>
+                    </div>
+
+                    {/* Pilihan Model TTS */}
+                    <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-3">
+                      <label className="block text-sm font-semibold text-slate-900">
+                        Model TTS
+                      </label>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {BLUEFOX_LIVE_TTS_OPTIONS.map((opt) => {
+                          const selected = liveTtsModel === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() => {
+                                setLiveTtsModel(opt.value);
+                                saveBluefoxLiveConfig({ ttsModel: opt.value, voiceId: liveVoiceId });
+                                showToast(`Model TTS diubah ke ${opt.label}`);
+                              }}
+                              className={cn(
+                                'p-3.5 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between gap-2',
+                                selected
+                                  ? 'bg-blue-50 border-blue-500 text-blue-950 shadow-xs'
+                                  : 'bg-slate-50/70 border-slate-200 text-slate-700 hover:bg-slate-100'
+                              )}
+                            >
+                              <div className="min-w-0">
+                                <div className="text-sm font-semibold truncate">{opt.label}</div>
+                                <div className="text-[11px] font-mono text-slate-500 truncate mt-0.5">
+                                  {opt.value}
+                                </div>
+                              </div>
+                              {selected && <Check size={16} className="text-blue-600 shrink-0" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Pilihan Voice ID */}
+                    <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-3">
+                      <label className="block text-sm font-semibold text-slate-900">
+                        Voice ID ({BLUEFOX_LIVE_VOICE_OPTIONS.length} Pilihan)
+                      </label>
+                      <div className="space-y-2">
+                        {BLUEFOX_LIVE_VOICE_OPTIONS.map((voice) => {
+                          const selected = liveVoiceId === voice.value;
+                          return (
+                            <button
+                              key={voice.value}
+                              type="button"
+                              onClick={() => {
+                                setLiveVoiceId(voice.value);
+                                saveBluefoxLiveConfig({ ttsModel: liveTtsModel, voiceId: voice.value });
+                                showToast(`Voice diubah ke ${voice.label}`);
+                              }}
+                              className={cn(
+                                'w-full p-3.5 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between gap-3',
+                                selected
+                                  ? 'bg-blue-50 border-blue-500 text-blue-950 shadow-xs'
+                                  : 'bg-slate-50/70 border-slate-200 text-slate-700 hover:bg-slate-100'
+                              )}
+                            >
+                              <div className="min-w-0">
+                                <div className="text-sm font-semibold">{voice.label}</div>
+                                <div className="text-[11px] font-mono text-slate-500 truncate mt-0.5">
+                                  {voice.value}
+                                </div>
+                              </div>
+                              {selected && <Check size={16} className="text-blue-600 shrink-0" />}
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
                   </div>

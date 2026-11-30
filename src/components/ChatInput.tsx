@@ -2341,13 +2341,13 @@ export function ChatInput({
                       (isLoading || disabled)
                         ? (isBlueRilis ? "bg-slate-800/40 text-slate-600 cursor-not-allowed" : "bg-slate-100 text-slate-400 cursor-not-allowed")
                         : (isBlueRilis
-                            ? "bg-indigo-500/25 backdrop-blur-md border border-indigo-400/35 text-sky-300 hover:text-white hover:bg-indigo-500/40 cursor-pointer"
-                            : "bg-slate-900 text-white hover:bg-slate-800 cursor-pointer shadow-xs")
+                            ? "bg-white/95 hover:bg-white text-black border border-white/40 cursor-pointer shadow-xs"
+                            : "bg-slate-100 hover:bg-slate-200 text-black border border-slate-200/80 cursor-pointer shadow-2xs")
                     )}
                     title={lang === 'id' ? "Bluefox Live (Percakapan Suara Real-Time)" : "Bluefox Live (Real-Time Voice)"}
                     aria-label="Buka Bluefox Live"
                   >
-                    <AudioLines className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
+                    <AudioLines className="w-4 h-4 sm:w-[18px] sm:h-[18px] text-black" />
                   </button>
                 )}
               </div>
