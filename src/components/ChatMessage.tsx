@@ -18,6 +18,7 @@ import { parseThinking } from '../lib/reasoning';
 import { parseAiResponse, sanitizeMotionHtml } from '../lib/motion';
 import { MotionDownloadModal } from './MotionDownloadModal';
 import { ImageGenerationCard } from './ImageGenerationCard';
+import { SCRIPT_PAKAI_AI_URL } from '../lib/scriptGate';
 
 interface ChatMessageProps {
   message: Message;
@@ -26,6 +27,7 @@ interface ChatMessageProps {
   onStop?: () => void;
   onOpenMediaScreen?: (media: MediaAttachment) => void;
   onOpenMotionPanel?: (code: string) => void;
+  onProceedScriptInBluefox?: (messageId: string) => void;
 }
 
 /**
@@ -138,7 +140,8 @@ export function ChatMessage({
   onRetry, 
   onStop, 
   onOpenMediaScreen,
-  onOpenMotionPanel 
+  onOpenMotionPanel,
+  onProceedScriptInBluefox
 }: ChatMessageProps) {
   const { lang, t } = useLanguage();
   const isId = lang === 'id';
@@ -586,6 +589,37 @@ export function ChatMessage({
                   </ReactMarkdown>
                 </div>
               </div>
+            ) : message.scriptGate ? (
+              /* Kartu Persegi Konfirmasi Pembuatan Script */
+              <div className="w-full max-w-md my-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 sm:p-5 shadow-sm">
+                <div className="flex items-center gap-2.5 mb-3">
+                  <div className="w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                    <Code size={16} />
+                  </div>
+                  <p className="text-[15px] font-semibold text-slate-900 dark:text-slate-100">
+                    Mau lanjut bikin script?
+                  </p>
+                </div>
+                <div className="flex flex-col sm:flex-row gap-2.5">
+                  <a
+                    href={SCRIPT_PAKAI_AI_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex-1 inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-900 text-xs sm:text-sm font-semibold transition-colors text-center"
+                  >
+                    <span>Bikin script di Script Pakai AI</span>
+                    <ExternalLink size={14} className="shrink-0" />
+                  </a>
+                  <button
+                    type="button"
+                    disabled={Boolean(message.scriptGate.resolved)}
+                    onClick={() => onProceedScriptInBluefox?.(message.id)}
+                    className="flex-1 inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
+                  >
+                    <span>Bikin script di Bluefox</span>
+                  </button>
+                </div>
+              </div>
             ) : (
               /* Konten Utama Pesan AI Biasa */
               (displayContent || content || message.isGeneratingImage || message.generatedImageUrl) ? (
@@ -744,7 +778,7 @@ export function ChatMessage({
             )}
 
             {/* KEBUTUHAN 6, 7 & 8: Action Bar di Bawah Jawaban AI */}
-            {(content || message.text) && (
+            {!message.scriptGate && (content || message.text) && (
               <div className="mt-2.5 pt-0.5 flex items-center gap-2 flex-wrap select-none">
                 {/* KEBUTUHAN 8: Tombol Salin (Hanya Teks & Tanda Baca Bersih) */}
                 <button

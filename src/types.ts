@@ -68,6 +68,12 @@ export interface Message {
   generatedImagePrompt?: string;
   generatedImageUrl?: string;
   generatedImageUrls?: string[];
+  scriptGate?: {
+    originalPrompt: string;
+    motionModelOverride?: string;
+    media?: MediaAttachment | MediaAttachment[];
+    resolved?: boolean;
+  };
 }
 
 export interface Connector {

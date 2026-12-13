@@ -100,6 +100,7 @@ import {
   consumeImageGenQuota, 
   generateBluefoxImage 
 } from './lib/imageGenerator';
+import { isScriptCreationIntent } from './lib/scriptGate';
 
 // Fungsi pembaca cookie domain bersama (.tmpa.my.id)
 function getSharedTmpaSession() {
@@ -1912,6 +1913,31 @@ export default function App() {
     handleSendMessage(prevUserMsg.text, baseHistory, null, prevUserMsg.media);
   };
 
+  const handleProceedScriptInBluefox = (gateMessageId: string) => {
+    if (isLoading) return;
+    const gateIdx = messages.findIndex(m => m.id === gateMessageId);
+    if (gateIdx === -1) return;
+
+    const gateMsg = messages[gateIdx];
+    const gateData = gateMsg?.scriptGate;
+    if (!gateData?.originalPrompt) return;
+
+    const hasPrecedingUserMsg = gateIdx > 0 && messages[gateIdx - 1]?.role === 'user';
+    const baseHistory = hasPrecedingUserMsg
+      ? messages.slice(0, gateIdx - 1)
+      : messages.slice(0, gateIdx);
+
+    setMessages(baseHistory);
+    handleSendMessage(
+      gateData.originalPrompt,
+      baseHistory,
+      null,
+      gateData.media,
+      gateData.motionModelOverride,
+      true
+    );
+  };
+
   const stopGeneration = () => {
     isUserStoppedRef.current = true;
     if (typewriterIntervalRef.current) {
@@ -1937,7 +1963,8 @@ export default function App() {
     overrideMessages?: Message[], 
     imageUrl?: string | null, 
     media?: MediaAttachment | MediaAttachment[],
-    motionModelOverride?: string
+    motionModelOverride?: string,
+    bypassScriptGate: boolean = false
   ) => {
     isUserStoppedRef.current = false;
     const userText = text.trim();
@@ -2468,6 +2495,29 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
       return;
     }
 
+    // Intercept permintaan pembuatan script / kode / program sebelum dikirim ke AI
+    if (!bypassScriptGate && !isMotionReq && isScriptCreationIntent(userText)) {
+      const baseMessages = overrideMessages ?? messages;
+      const userMessage: Message = {
+        id: Date.now().toString(),
+        role: 'user',
+        text: userText,
+        media: media,
+      };
+      const gateMessage: Message = {
+        id: (Date.now() + 1).toString(),
+        role: 'model',
+        text: '',
+        scriptGate: {
+          originalPrompt: userText,
+          motionModelOverride,
+          media,
+        },
+      };
+      setMessages([...baseMessages, userMessage, gateMessage]);
+      return;
+    }
+
     setIsMotionLoading(isMotionReq);
     setIsMotionFinalizing(false);
     setIsLoading(true);
@@ -2831,6 +2881,7 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
 
       // Siapkan riwayat pesan sebelumnya untuk konteks backend
       const formattedHistory = baseMessages
+        .filter(m => !m.scriptGate && Boolean(m.text?.trim()))
         .slice(-10)
         .map(m => ({
           role: m.role === 'user' ? 'user' : 'assistant',
@@ -3934,6 +3985,7 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                   setActiveMotionCode(code);
                   setIsMotionPanelOpen(true);
                 }}
+                onProceedScriptInBluefox={handleProceedScriptInBluefox}
               />
             ))}
             {isLoading && (
