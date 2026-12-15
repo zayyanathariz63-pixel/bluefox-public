@@ -5,7 +5,7 @@ import { ChatInput } from './components/ChatInput';
 import { LandingPage } from './components/LandingPage';
 import { LoginPage } from './components/LoginPage';
 import { VerifyPage } from './components/VerifyPage';
-import { Bot, Sparkles, ChevronDown, ChevronUp, Cpu, Layers, Menu, Store, Globe, Settings, LogOut, Brain, Zap, Download, Search, ArrowDown, Loader2, Eye, EyeOff, Lock, Check, Pin, PinOff, Trash2, MoreVertical, X, RotateCcw, SlidersHorizontal, Sliders, Copy, Image as ImageIcon, SquarePen, Home, Share2, Film, Users, Maximize2, Minimize2 } from 'lucide-react';
+import { Sparkles, ChevronDown, ChevronUp, Cpu, Layers, Menu, Store, Globe, Settings, LogOut, Brain, Zap, Download, Search, ArrowDown, Loader2, Eye, EyeOff, Lock, Check, Pin, PinOff, Trash2, MoreVertical, X, RotateCcw, SlidersHorizontal, Sliders, Copy, Image as ImageIcon, SquarePen, Home, Share2, Film, Users, Maximize2, Minimize2 } from 'lucide-react';
 import { cn } from './lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
 import { SplashScreen } from './components/SplashScreen';
@@ -77,7 +77,9 @@ import {
   deleteSessionByTitle,
   getLoggedInUser,
   setCurrentSessionId as setSupabaseSessionId,
-  ensureSessionExistsInSupabase
+  ensureSessionExistsInSupabase,
+  getModelLogoUrl,
+  normalizeMediaUrls
 } from './lib/supabase';
 import { initTheme, parseThemeCommand } from './lib/theme';
 import { getActiveMemories, saveActiveMemory, clearActiveMemories } from './lib/commands';
@@ -156,21 +158,51 @@ function parseBluefoxMessages(rows: any[]): Message[] {
   if (!Array.isArray(rows)) return result;
 
   rows.forEach((item: any, idx: number) => {
-    let mediaItems: MediaAttachment[] | undefined = undefined;
+    const remoteMediaUrls = normalizeMediaUrls(item.media_url, item.image_url);
+    const hydratedAttachments: MediaAttachment[] = [];
+    const seenUrls = new Set<string>();
+
     if (item.attachments && Array.isArray(item.attachments) && item.attachments.length > 0) {
-      mediaItems = item.attachments.map((att: any) => {
+      item.attachments.forEach((att: any) => {
         const localData = att.local_id ? getFileFromLocalStorage(att.local_id) : null;
-        return {
+        const attType = att.type || (att.name?.endsWith('.pdf') ? 'document' : 'image');
+        const resolvedUrl = localData?.base64 || att.url || '';
+
+        // Jika gambar tidak punya data lokal dan DB punya media_url, hindari placeholder gambar kosong
+        if (attType === 'image' && !resolvedUrl && remoteMediaUrls.length > 0) {
+          return;
+        }
+
+        if (resolvedUrl) {
+          seenUrls.add(resolvedUrl);
+        }
+        hydratedAttachments.push({
           id: att.local_id || att.id,
           name: att.name || 'Lampiran',
-          type: att.type || (att.name?.endsWith('.pdf') ? 'document' : 'image'),
+          type: attType,
           size: att.size || 0,
-          url: localData?.base64 || '',
+          url: resolvedUrl,
           textContent: att.textContent,
           pageCount: att.pageCount
-        };
+        });
       });
     }
+
+    remoteMediaUrls.forEach((url, urlIdx) => {
+      if (!seenUrls.has(url)) {
+        seenUrls.add(url);
+        hydratedAttachments.push({
+          id: `media_url_${item.id || idx}_${urlIdx}`,
+          name: remoteMediaUrls.length > 1 ? `Frame ${urlIdx + 1}` : 'Media',
+          type: 'image',
+          size: 0,
+          url
+        });
+      }
+    });
+
+    const mediaItems: MediaAttachment[] | undefined =
+      hydratedAttachments.length > 0 ? hydratedAttachments : undefined;
 
     // Format Baru: Kolom user_message & ai_response (disimpan sekaligus per chat turn)
     if (item.user_message !== undefined || item.ai_response !== undefined) {
@@ -2789,8 +2821,9 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
         effectiveAiPrompt = `[KONTEKS MEMORI PENGGUNA YANG TERSIMPAN:\n${activeMemories.map(m => `- ${m}`).join('\n')}]\n\n${effectiveAiPrompt}`;
       }
 
+      const userMessageId = Date.now().toString();
       const userMessage: Message = {
-        id: Date.now().toString(),
+        id: userMessageId,
         role: 'user',
         text: userText,
         media: media,
@@ -3154,6 +3187,61 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
         chatPayload.total_frames = collectedImageUrls.length || primaryMediaBundle.extractedFrames?.length || 0;
         chatPayload.yes_audio_seconds = primaryMediaBundle.yesAudioCount ?? 0;
         chatPayload.no_audio_seconds = primaryMediaBundle.noAudioCount ?? 0;
+      }
+
+      if (shouldUseProcessMedia) {
+        const framesPayload: Array<{
+          second: number;
+          file_name: string;
+          base64: string;
+          mime_type: string;
+        }> = [];
+        const seenFrameData = new Set<string>();
+
+        if (primaryMediaBundle?.extractedFrames?.length) {
+          for (const frame of primaryMediaBundle.extractedFrames) {
+            if (frame.dataUrl && !seenFrameData.has(frame.dataUrl)) {
+              seenFrameData.add(frame.dataUrl);
+              framesPayload.push({
+                second: frame.detik,
+                file_name: frame.nama_file_gambar || `frame_${String(frame.detik + 1).padStart(4, '0')}.jpg`,
+                base64: frame.dataUrl,
+                mime_type: 'image/jpeg',
+              });
+            }
+          }
+        }
+
+        for (const img of imageAttachments) {
+          if (img.url && !seenFrameData.has(img.url)) {
+            seenFrameData.add(img.url);
+            const idx = framesPayload.length;
+            framesPayload.push({
+              second: idx,
+              file_name: img.name || `frame_${String(idx + 1).padStart(4, '0')}.jpg`,
+              base64: img.url,
+              mime_type: 'image/jpeg',
+            });
+          }
+        }
+
+        for (const rawUrl of collectedImageUrls) {
+          if (rawUrl && !seenFrameData.has(rawUrl)) {
+            seenFrameData.add(rawUrl);
+            const idx = framesPayload.length;
+            framesPayload.push({
+              second: idx,
+              file_name: `frame_${String(idx + 1).padStart(4, '0')}.jpg`,
+              base64: rawUrl,
+              mime_type: 'image/jpeg',
+            });
+          }
+        }
+
+        chatPayload.frames = framesPayload;
+        if (!chatPayload.user_prompt) {
+          chatPayload.user_prompt = promptForMedia || promptToSend;
+        }
       }
 
       // Panggil Supabase Edge Function:
@@ -3550,6 +3638,69 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
         });
       }
 
+      // Hidrasi media_url dari Edge Function process-media / message_bluefox & hindari duplikasi baris DB
+      let resolvedMediaUrls = normalizeMediaUrls(
+        result?.media_url ?? result?.data?.media_url ?? result?.uploaded_urls ?? result?.urls,
+        result?.image_url ?? result?.data?.image_url
+      );
+      let processMediaSavedInDb = Boolean(
+        shouldUseProcessMedia && (result?.saved_to_db || result?.message_id || result?.data?.message_id)
+      );
+
+      if (shouldUseProcessMedia) {
+        try {
+          const dbRows = await openChatRoom(effectiveConvId);
+          const rowsArr = Array.isArray(dbRows) ? dbRows : [];
+          const latestRow = rowsArr.length > 0 ? rowsArr[rowsArr.length - 1] : null;
+          const latestDbMediaUrls = latestRow
+            ? normalizeMediaUrls(latestRow.media_url, latestRow.image_url)
+            : [];
+
+          if (latestDbMediaUrls.length > 0) {
+            resolvedMediaUrls = latestDbMediaUrls;
+          }
+
+          if (
+            latestRow &&
+            (latestDbMediaUrls.length > 0 ||
+              latestRow.id === (result?.message_id || result?.data?.message_id) ||
+              latestRow.user_message === userText ||
+              latestRow.user_message === promptForMedia)
+          ) {
+            processMediaSavedInDb = true;
+          }
+        } catch (syncMediaErr) {
+          console.warn('Info sinkronisasi media_url dari message_bluefox:', syncMediaErr);
+        }
+      }
+
+      let hydratedUserMedia = media;
+      if (resolvedMediaUrls.length > 0) {
+        const preservedNonImage = mediaList.filter(
+          (m) => m.type !== 'image' && !(m.url && m.url.startsWith('data:image/'))
+        );
+        const remoteImageAttachments: MediaAttachment[] = resolvedMediaUrls.map((url, idx) => ({
+          id: `media_url_${userMessageId}_${idx}`,
+          name: resolvedMediaUrls.length > 1 ? `Frame ${idx + 1}` : 'Gambar',
+          type: 'image',
+          size: 0,
+          url,
+        }));
+        hydratedUserMedia = [...preservedNonImage, ...remoteImageAttachments];
+      }
+
+      const finalUpdatedMessages = hydratedUserMedia !== media
+        ? updatedMessages.map((m) =>
+            m.id === userMessageId ? { ...m, media: hydratedUserMedia } : m
+          )
+        : updatedMessages;
+
+      if (hydratedUserMedia !== media) {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === userMessageId ? { ...m, media: hydratedUserMedia } : m))
+        );
+      }
+
       // Simpan percakapan ke tabel message_bluefox & perbarui timestamp session_bluefox
       if (motionMessageId) {
         (async () => {
@@ -3566,8 +3717,8 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
             console.warn("⚠️ [Supabase message_bluefox] Info update respon AI:", err);
           }
         })();
-      } else {
-        saveChatTurn(effectiveConvId, userText, aiReplyText, attachmentMetadata).catch(err => {
+      } else if (!processMediaSavedInDb) {
+        saveChatTurn(effectiveConvId, userText, aiReplyText, attachmentMetadata, resolvedMediaUrls).catch(err => {
           console.warn("⚠️ [Supabase message_bluefox] Info simpan pesan (saveChatTurn):", err);
         });
       }
@@ -3587,7 +3738,7 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
         setIsMotionPanelOpen(true);
       }
 
-      const finalMessages = [...updatedMessages, {
+      const finalMessages = [...finalUpdatedMessages, {
         id: aiMessageId,
         role: 'model' as const,
         text: aiReplyText,
@@ -3942,6 +4093,11 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                   )}
                   title="Pilih Model AI & Smart Select"
                 >
+                  <img
+                    src={getModelLogoUrl(selectedModel)}
+                    alt={modelDisplayName}
+                    className="w-5 h-5 rounded-md object-cover bg-white border border-slate-200 dark:border-slate-700 shrink-0"
+                  />
                   <span className="flex items-center gap-1.5">
                     <strong className="text-blue-600 dark:text-blue-400 font-bold">{modelDisplayName}</strong>
                     <span className="text-slate-500 dark:text-slate-400 font-medium">
@@ -4712,11 +4868,11 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                     }`}
                   >
                     <div className="flex items-center justify-between mb-3.5 md:mb-4">
-                      <div className={`w-9 h-9 md:w-10 md:h-10 rounded-xl flex items-center justify-center ${
-                        selectedModel === 'agnes-3.0-flash' ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'
-                      }`}>
-                        <Bot size={18} />
-                      </div>
+                      <img
+                        src={getModelLogoUrl('agnes-3.0-flash')}
+                        alt="Bluefox Pro"
+                        className="w-10 h-10 md:w-11 md:h-11 rounded-xl object-cover border border-slate-200 bg-white shrink-0 shadow-2xs"
+                      />
                       <div className="flex items-center gap-1.5 flex-wrap justify-end">
                         {(() => {
                           const effort = getSmartSelectEffort('agnes-3.0-flash', smartSelectLevel);
@@ -4757,11 +4913,11 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                     }`}
                   >
                     <div className="flex items-center justify-between mb-3.5 md:mb-4">
-                      <div className={`w-9 h-9 md:w-10 md:h-10 rounded-xl flex items-center justify-center ${
-                        selectedModel === 'agnes-2.5-flash' ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'
-                      }`}>
-                        <Cpu size={18} />
-                      </div>
+                      <img
+                        src={getModelLogoUrl('agnes-2.5-flash')}
+                        alt="Bluefox Standard"
+                        className="w-10 h-10 md:w-11 md:h-11 rounded-xl object-cover border border-slate-200 bg-white shrink-0 shadow-2xs"
+                      />
                       <div className="flex items-center gap-1.5 flex-wrap justify-end">
                         {(() => {
                           const effort = getSmartSelectEffort('agnes-2.5-flash', smartSelectLevel);
@@ -4802,11 +4958,11 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                     }`}
                   >
                     <div className="flex items-center justify-between mb-3.5 md:mb-4">
-                      <div className={`w-9 h-9 md:w-10 md:h-10 rounded-xl flex items-center justify-center ${
-                        selectedModel === 'glm-4.7-flash' ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'
-                      }`}>
-                        <Layers size={18} />
-                      </div>
+                      <img
+                        src={getModelLogoUrl('glm-4.7-flash')}
+                        alt="Bluefox Dilo"
+                        className="w-10 h-10 md:w-11 md:h-11 rounded-xl object-cover border border-slate-200 bg-white shrink-0 shadow-2xs"
+                      />
                       <div className="flex items-center gap-1.5">
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1 border bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800">
                           <Sliders size={10} /> Smart Select: AUTO

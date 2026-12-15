@@ -6,7 +6,7 @@ import {
   Pencil, Power, Copy, Check, Globe, Zap, Maximize2, 
   Music, FileText, RotateCcw, AlertTriangle, Lightbulb, 
   HelpCircle, ShieldAlert, Sparkles, Play, Code, ExternalLink, Film, Download,
-  ChevronLeft, ChevronRight, ChevronDown, ChevronUp
+  ChevronDown, ChevronUp
 } from 'lucide-react';
 import { Message, MediaAttachment } from '../types';
 import { cn } from '../lib/utils';
@@ -151,21 +151,29 @@ export function ChatMessage({
   const [showSourcesModal, setShowSourcesModal] = useState(false);
   const [copiedMessage, setCopiedMessage] = useState(false);
 
-  // User message show more state & image carousel state
+  // User message show more state
   const [isUserExpanded, setIsUserExpanded] = useState(false);
-  const [activeImgIdx, setActiveImgIdx] = useState(0);
 
   const mediaList = useMemo(() => {
     if (!message.media) return [];
     return Array.isArray(message.media) ? message.media : [message.media];
   }, [message.media]);
 
+  const isRenderableImage = (m: MediaAttachment) => {
+    if (!m.url || !m.url.trim()) return false;
+    return (
+      m.type === 'image' ||
+      m.url.startsWith('data:image/') ||
+      /^https?:\/\/.+\.(png|jpe?g|webp|gif|bmp|avif)(\?.*)?$/i.test(m.url)
+    );
+  };
+
   const imageMediaList = useMemo(() => {
-    return mediaList.filter(m => m.type === 'image' || (m.url && m.url.startsWith('data:image/')));
+    return mediaList.filter(isRenderableImage);
   }, [mediaList]);
 
   const nonImageMediaList = useMemo(() => {
-    return mediaList.filter(m => m.type !== 'image' && !(m.url && m.url.startsWith('data:image/')));
+    return mediaList.filter(m => !isRenderableImage(m));
   }, [mediaList]);
 
   const isLongUserMessage = isUser && (
@@ -269,63 +277,41 @@ export function ChatMessage({
             "mb-2.5 flex flex-col gap-2 max-w-full",
             isUser ? "items-end" : "items-start"
           )}>
-            {/* 1. CAROUSEL UNTUK MULTI-GAMBAR DENGAN TOMBOL NAVIGASI KIRI & KANAN */}
+            {/* 1. GALERI GRID UNTUK MULTI-GAMBAR / FRAME MEDIA_URL */}
             {imageMediaList.length > 1 ? (
-              <div className="relative group rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm max-w-[280px] sm:max-w-[340px]">
-                {/* Gambar Utama Carousel */}
-                <div 
-                  onClick={() => onOpenMediaScreen && onOpenMediaScreen(imageMediaList[activeImgIdx])}
-                  className="relative overflow-hidden bg-slate-100 dark:bg-slate-800 cursor-pointer flex items-center justify-center min-h-[160px] max-h-56 sm:max-h-64 select-none"
-                >
-                  <img
-                    src={imageMediaList[activeImgIdx]?.url}
-                    alt={imageMediaList[activeImgIdx]?.name || `Gambar ${activeImgIdx + 1}`}
-                    className="max-h-56 sm:max-h-64 w-auto object-contain mx-auto transition-transform duration-200 hover:scale-102"
-                  />
-
-                  {/* Tombol Panah Kiri (Gambar Sebelumnya) */}
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setActiveImgIdx(prev => (prev > 0 ? prev - 1 : imageMediaList.length - 1));
-                    }}
-                    className="absolute left-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/60 hover:bg-black/85 text-white flex items-center justify-center backdrop-blur-xs transition-all shadow-md z-10 cursor-pointer active:scale-95"
-                    title={isId ? "Gambar Sebelumnya" : "Previous Image"}
-                  >
-                    <ChevronLeft size={18} />
-                  </button>
-
-                  {/* Tombol Panah Kanan (Gambar Berikutnya) */}
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setActiveImgIdx(prev => (prev < imageMediaList.length - 1 ? prev + 1 : 0));
-                    }}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/60 hover:bg-black/85 text-white flex items-center justify-center backdrop-blur-xs transition-all shadow-md z-10 cursor-pointer active:scale-95"
-                    title={isId ? "Gambar Berikutnya" : "Next Image"}
-                  >
-                    <ChevronRight size={18} />
-                  </button>
-
-                  {/* Badge Indikator Angka Slide (misal: 1 / 3) */}
-                  <div className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-black/65 text-white text-[11px] font-mono font-medium backdrop-blur-xs z-10 shadow-xs">
-                    {activeImgIdx + 1} / {imageMediaList.length}
-                  </div>
-
-                  {/* Ikon Perbesar */}
-                  <div className="absolute top-2 right-2 p-1.5 rounded-lg bg-black/60 text-white opacity-0 group-hover:opacity-100 transition-opacity backdrop-blur-xs z-10">
-                    <Maximize2 size={13} />
-                  </div>
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-2.5 shadow-sm max-w-full sm:max-w-[540px]">
+                <div className="flex items-center justify-between gap-2 px-1 pb-2 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                  <span>{isId ? `Media (${imageMediaList.length} gambar)` : `Media (${imageMediaList.length} images)`}</span>
                 </div>
-
-                {/* Footer Informasi Nama & Ukuran Gambar */}
-                <div className="text-[11px] text-slate-500 px-3 py-1.5 bg-white dark:bg-slate-900 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
-                  <span className="truncate font-medium">{imageMediaList[activeImgIdx]?.name || `Gambar ${activeImgIdx + 1}`}</span>
-                  <span className="shrink-0 text-[10px] font-mono text-slate-400">
-                    {imageMediaList[activeImgIdx]?.size ? (imageMediaList[activeImgIdx].size / 1024).toFixed(0) + ' KB' : ''}
-                  </span>
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+                  {imageMediaList.map((imgItem, imgIdx) => (
+                    <button
+                      key={imgItem.id || `${imgItem.url}_${imgIdx}`}
+                      type="button"
+                      onClick={() => onOpenMediaScreen && onOpenMediaScreen(imgItem)}
+                      className="group relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800 text-left cursor-pointer hover:border-blue-400 transition-all"
+                    >
+                      <div className="relative aspect-video w-full overflow-hidden bg-slate-100 dark:bg-slate-800">
+                        <img
+                          src={imgItem.url}
+                          alt={imgItem.name || `Frame ${imgIdx + 1}`}
+                          loading="lazy"
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                        />
+                        <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-black/65 text-white text-[10px] font-mono font-medium">
+                          {imgIdx + 1}
+                        </span>
+                        <span className="absolute top-1.5 right-1.5 p-1 rounded-md bg-black/60 text-white opacity-0 group-hover:opacity-100 transition-opacity">
+                          <Maximize2 size={11} />
+                        </span>
+                      </div>
+                      <div className="px-2 py-1 bg-white dark:bg-slate-900 border-t border-slate-100 dark:border-slate-800">
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate font-medium">
+                          {imgItem.name || `Frame ${imgIdx + 1}`}
+                        </p>
+                      </div>
+                    </button>
+                  ))}
                 </div>
               </div>
             ) : imageMediaList.length === 1 ? (

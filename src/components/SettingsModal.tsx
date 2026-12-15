@@ -11,7 +11,7 @@ import { cn } from '../lib/utils';
 import { IntegrationsPage } from './IntegrationsPage';
 import { RemoteControlPage } from './RemoteControlPage';
 import { useLanguage, Language } from '../lib/i18n';
-import { supabase, getModelDisplayName, isLocalDevMode, setLocalDevMode } from '../lib/supabase';
+import { supabase, getModelDisplayName, getModelLogoUrl, isLocalDevMode, setLocalDevMode } from '../lib/supabase';
 import {
   getUserRoleBadge,
   hasSessionPassAccess,
@@ -1474,13 +1474,22 @@ export function SettingsModal({
                             </thead>
                             <tbody className="divide-y divide-slate-100 font-mono">
                               {[
-                                { name: 'bluefox pro (Vision Aktif)', h: 5, w: 7 },
-                                { name: 'bluefox pro (Standar Teks)', h: 3, w: 4 },
-                                { name: 'bluefox standard', h: 2, w: 3 },
-                                { name: 'bluefox Dilo', h: 2, w: 2 },
+                                { name: 'bluefox pro (Vision Aktif)', modelId: 'agnes-3.0-flash', h: 5, w: 7 },
+                                { name: 'bluefox pro (Standar Teks)', modelId: 'agnes-3.0-flash', h: 3, w: 4 },
+                                { name: 'bluefox standard', modelId: 'agnes-2.5-flash', h: 2, w: 3 },
+                                { name: 'bluefox Dilo', modelId: 'glm-4.7-flash', h: 2, w: 2 },
                               ].map((row) => (
                                 <tr key={row.name} className="hover:bg-slate-50/70">
-                                  <td className="py-2 px-3.5 font-sans font-medium text-slate-900">{row.name}</td>
+                                  <td className="py-2 px-3.5 font-sans font-medium text-slate-900">
+                                    <span className="inline-flex items-center gap-2">
+                                      <img
+                                        src={getModelLogoUrl(row.modelId)}
+                                        alt={row.name}
+                                        className="w-5 h-5 rounded-md object-cover border border-slate-200 bg-white shrink-0"
+                                      />
+                                      <span>{row.name}</span>
+                                    </span>
+                                  </td>
                                   <td className="py-2 px-3.5 text-blue-600 font-bold">
                                     {activeDiscountPct > 0 ? (
                                       <span className="inline-flex items-center gap-1.5">

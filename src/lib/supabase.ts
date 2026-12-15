@@ -63,23 +63,86 @@ export const exchangeSsoTicket = async (ticketId: string) => {
  * Pemanggilan langsung ke Supabase Edge Function 'bluefox-processor-'
  * Endpoint: https://jjlanjshpyklqayjzxyy.supabase.co/functions/v1/bluefox-processor-
  */
+export const MODEL_LOGOS: Record<string, string> = {
+  'agnes-3.0-flash': 'https://jjlanjshpyklqayjzxyy.supabase.co/storage/v1/object/public/Video%20atau%20asset/1_20261130_182032_0000.png',
+  'agnes-2.5-flash': 'https://jjlanjshpyklqayjzxyy.supabase.co/storage/v1/object/public/Video%20atau%20asset/2_20261130_182032_0001.png',
+  'glm-4.7-flash': 'https://jjlanjshpyklqayjzxyy.supabase.co/storage/v1/object/public/Video%20atau%20asset/3_20261130_182032_0002.png',
+};
+
+export function getModelLogoUrl(modelId?: string): string {
+  const clean = (modelId || '').toLowerCase();
+  if (clean.includes('glm') || clean.includes('dilo') || clean.includes('deepseek') || clean.includes('laguna') || clean.includes('nemotron')) {
+    return MODEL_LOGOS['glm-4.7-flash'];
+  }
+  if (clean.includes('3.0') || clean.includes('pro') || clean.includes('v2')) {
+    return MODEL_LOGOS['agnes-3.0-flash'];
+  }
+  return MODEL_LOGOS['agnes-2.5-flash'];
+}
+
+export function normalizeMediaUrls(rawMediaUrl: unknown, fallbackImageUrl?: unknown): string[] {
+  const urls: string[] = [];
+  const seen = new Set<string>();
+
+  const pushUrl = (value: unknown) => {
+    if (!value) return;
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        pushUrl(item);
+      }
+      return;
+    }
+    if (typeof value === 'object') {
+      const obj = value as Record<string, unknown>;
+      pushUrl(obj.url || obj.media_url || obj.image_url || obj.src);
+      return;
+    }
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      if (!trimmed) return;
+      if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+        try {
+          const parsed = JSON.parse(trimmed);
+          if (Array.isArray(parsed)) {
+            pushUrl(parsed);
+            return;
+          }
+        } catch {
+          // bukan JSON array, lanjut cek string tunggal
+        }
+      }
+      if (/^(https?:\/\/|data:image\/)/i.test(trimmed) && !seen.has(trimmed)) {
+        seen.add(trimmed);
+        urls.push(trimmed);
+      }
+    }
+  };
+
+  pushUrl(rawMediaUrl);
+  pushUrl(fallbackImageUrl);
+  return urls;
+}
+
 export const BLUEFOX_MODELS = [
   {
     id: "bluefox-dilo",
     name: "Bluefox Dilo",
     upstreamModel: "glm-4.7-flash",
+    logoUrl: MODEL_LOGOS['glm-4.7-flash'],
     description: "Layanan cepat untuk reasoning & percakapan umum"
   },
   {
     id: "bluefox-standard",
     name: "Bluefox Standard",
     upstreamModel: "agnes-2.5-flash",
+    logoUrl: MODEL_LOGOS['agnes-2.5-flash'],
     description: "Model standar yang seimbang untuk tugas sehari-hari"
   },
   {
     id: "bluefox-pro",
     name: "Bluefox Pro",
     upstreamModel: "agnes-3.0-flash",
+    logoUrl: MODEL_LOGOS['agnes-3.0-flash'],
     description: "Model tingkat lanjut untuk tugas kompleks & vision"
   }
 ];
@@ -615,7 +678,8 @@ export async function saveChatTurn(
   sessionId: string, 
   userMessage: string, 
   aiResponse: string, 
-  attachmentMetadata: any[] = []
+  attachmentMetadata: any[] = [],
+  mediaUrls?: string[]
 ) {
   const validSessionId = getValidUUID(sessionId);
   currentSessionId = validSessionId;
@@ -650,18 +714,38 @@ export async function saveChatTurn(
   }
 
   // PENTING: Jangan masukkan 'id' di dalam object ini.
-  // Hanya masukkan session_id, user_message, ai_response, dan attachments.
-  const { data, error } = await supabase
+  // Hanya masukkan session_id, user_message, ai_response, attachments, dan opsional media_url.
+  const insertRow: Record<string, any> = {
+    session_id: validSessionId,
+    user_message: userMessage,
+    ai_response: aiResponse,
+    attachments: attachmentMetadata || []
+  };
+  const validMediaUrls = normalizeMediaUrls(mediaUrls);
+  if (validMediaUrls.length > 0) {
+    insertRow.media_url = validMediaUrls;
+  }
+
+  let { data, error } = await supabase
     .from('message_bluefox')
-    .insert([
-      {
-        session_id: validSessionId, // ID Sesi tempat pesan ini berada
-        user_message: userMessage,
-        ai_response: aiResponse,
-        attachments: attachmentMetadata || []
-      }
-    ])
+    .insert([insertRow])
     .select();
+
+  // Fallback jika kolom media_url memiliki tipe text tunggal atau belum tersedia
+  if (error && validMediaUrls.length > 0) {
+    const fallbackRow: Record<string, any> = {
+      session_id: validSessionId,
+      user_message: userMessage,
+      ai_response: aiResponse,
+      attachments: attachmentMetadata || [],
+    };
+    const retryRes = await supabase
+      .from('message_bluefox')
+      .insert([fallbackRow])
+      .select();
+    data = retryRes.data;
+    error = retryRes.error;
+  }
 
   if (error) {
     console.warn('Info simpan baris percakapan ke Supabase (tersimpan di lokal):', error.message);
@@ -670,7 +754,8 @@ export async function saveChatTurn(
         session_id: validSessionId,
         user_message: userMessage,
         ai_response: aiResponse,
-        attachments: attachmentMetadata || []
+        attachments: attachmentMetadata || [],
+        ...(validMediaUrls.length > 0 ? { media_url: validMediaUrls } : {}),
       }
     ];
   }

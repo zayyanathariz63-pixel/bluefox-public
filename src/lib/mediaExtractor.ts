@@ -9,8 +9,6 @@ export const WHISPER_TRANSCRIPTION_EDGE_URL =
 export const WHISPER_MODEL_ID = 'whisper-large-v3-turbo';
 
 const LAMEJS_CDN_URL = 'https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lamejs.min.js';
-const MIN_JPG_BYTES = 100 * 1024;
-const MAX_JPG_BYTES = 300 * 1024;
 const AUDIO_RMS_THRESHOLD = 0.008;
 
 const VIDEO_EXTS = ['.mp4', '.mov', '.avi', '.mkv', '.webm', '.flv', '.wmv', '.3gp', '.m4v', '.ogv'];
@@ -552,15 +550,6 @@ export async function transcribeWithBluefoxWhisper(
   };
 }
 
-function blobToDataUrl(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result as string);
-    reader.onerror = reject;
-    reader.readAsDataURL(blob);
-  });
-}
-
 function seekVideoElement(videoEl: HTMLVideoElement, timeSec: number): Promise<void> {
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -600,71 +589,34 @@ function seekVideoElement(videoEl: HTMLVideoElement, timeSec: number): Promise<v
   });
 }
 
-function canvasToJpegBlob(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
-  return new Promise((resolve, reject) => {
-    canvas.toBlob(
-      (blob) => {
-        if (!blob) {
-          reject(new Error('Gagal mengonversi frame canvas ke JPEG.'));
-          return;
-        }
-        resolve(blob);
-      },
-      'image/jpeg',
-      quality
-    );
-  });
-}
+const LIGHTWEIGHT_FRAME_MAX_WIDTH = 854;
+const LIGHTWEIGHT_FRAME_MAX_DATA_URL_LEN = 420000;
 
-async function captureFrameWithTargetSize(
+async function captureLightweightJpgFrame(
   videoEl: HTMLVideoElement,
   canvas: HTMLCanvasElement,
   ctx: CanvasRenderingContext2D
-): Promise<Blob> {
+): Promise<{ dataUrl: string; sizeBytes: number }> {
   const vw = videoEl.videoWidth || 1280;
   const vh = videoEl.videoHeight || 720;
-  const dimensionCaps = [1280, 960, 720, 540];
-  let bestBlob: Blob | null = null;
+  const scale = vw > LIGHTWEIGHT_FRAME_MAX_WIDTH ? LIGHTWEIGHT_FRAME_MAX_WIDTH / vw : 1;
+  const targetW = Math.max(2, Math.round(vw * scale));
+  const targetH = Math.max(2, Math.round(vh * scale));
 
-  for (let d = 0; d < dimensionCaps.length; d++) {
-    const maxDim = dimensionCaps[d];
-    const scale = Math.min(1, maxDim / Math.max(vw, vh));
-    const targetW = Math.max(2, Math.round(vw * scale));
-    const targetH = Math.max(2, Math.round(vh * scale));
+  canvas.width = targetW;
+  canvas.height = targetH;
+  ctx.drawImage(videoEl, 0, 0, targetW, targetH);
 
-    canvas.width = targetW;
-    canvas.height = targetH;
-    ctx.drawImage(videoEl, 0, 0, targetW, targetH);
-
-    let blob = await canvasToJpegBlob(canvas, 0.8);
-
-    if (blob.size > MAX_JPG_BYTES) {
-      const lowQualities = [0.68, 0.56, 0.44, 0.34, 0.24];
-      for (const q of lowQualities) {
-        blob = await canvasToJpegBlob(canvas, q);
-        if (blob.size <= MAX_JPG_BYTES) break;
-      }
-    } else if (blob.size < MIN_JPG_BYTES && d === 0) {
-      const highQualities = [0.9, 0.95, 0.98];
-      for (const q of highQualities) {
-        const candidate = await canvasToJpegBlob(canvas, q);
-        blob = candidate;
-        if (candidate.size >= MIN_JPG_BYTES && candidate.size <= MAX_JPG_BYTES) break;
-        if (candidate.size > MAX_JPG_BYTES) {
-          blob = await canvasToJpegBlob(canvas, q - 0.05);
-          break;
-        }
-      }
-    }
-
-    bestBlob = blob;
-    if (blob.size <= MAX_JPG_BYTES) break;
+  let quality = 0.72;
+  let dataUrl = canvas.toDataURL('image/jpeg', quality);
+  while (dataUrl.length > LIGHTWEIGHT_FRAME_MAX_DATA_URL_LEN && quality > 0.35) {
+    quality = Math.round((quality - 0.1) * 100) / 100;
+    dataUrl = canvas.toDataURL('image/jpeg', quality);
   }
 
-  if (!bestBlob) {
-    throw new Error('Gagal menghasilkan frame JPEG.');
-  }
-  return bestBlob;
+  const base64Part = dataUrl.split(',')[1] || '';
+  const sizeBytes = Math.round((base64Part.length * 3) / 4);
+  return { dataUrl, sizeBytes };
 }
 
 export async function extractVideoToAttachment(
@@ -738,7 +690,7 @@ export async function extractVideoToAttachment(
   const noAudioCount = audioTimeline.filter((t) => t.status === 'NO AUDIO').length;
   callbacks?.onAudioTimelineReady?.(audioTimeline);
 
-  // PRIORITAS 3: Ekstraksi Frame JPG Per Detik tanpa batas jumlah (target 100 KB - 300 KB)
+  // PRIORITAS 3: Ekstraksi Frame JPG Per Detik ringan (base64 JPEG maxWidth 854) untuk process-media
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');
   if (!ctx) {
@@ -752,10 +704,9 @@ export async function extractVideoToAttachment(
     const safeSeek = Math.min(sec, Math.max(0, knownDuration - 0.04));
     await seekVideoElement(videoEl, safeSeek);
 
-    const jpgBlob = await captureFrameWithTargetSize(videoEl, canvas, ctx);
-    const frameDataUrl = await blobToDataUrl(jpgBlob);
+    const { dataUrl: frameDataUrl, sizeBytes } = await captureLightweightJpgFrame(videoEl, canvas, ctx);
     const frameName = `frame_${padFrameIndex(sec + 1)}.jpg`;
-    const kb = Math.round((jpgBlob.size / 1024) * 10) / 10;
+    const kb = Math.round((sizeBytes / 1024) * 10) / 10;
 
     extractedFrames.push({
       detik: sec,
