@@ -87,9 +87,16 @@ export interface FunctionCallingParams {
  */
 export async function callFunctionCallingEdge(params: FunctionCallingParams): Promise<{ success: boolean; data?: any; error?: string }> {
   try {
+    if (!params.userId) {
+      return {
+        success: false,
+        error: 'Sesi akun tidak aktif. Silakan login ulang ke account.tmpa.my.id.'
+      };
+    }
+
     const payload = {
       sessionId: params.sessionId || 'active-session',
-      userId: params.userId || 'guest-user',
+      userId: params.userId,
       userMessage: params.userMessage || '/'
     };
 

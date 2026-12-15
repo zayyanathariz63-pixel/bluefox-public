@@ -1025,7 +1025,7 @@ export function SettingsModal({
                           {lang === 'id' ? 'Nama Pengguna' : 'Username'}
                         </label>
                         <div className="bg-white p-4 rounded-xl border border-slate-200 text-slate-900 font-semibold text-[15px] shadow-xs">
-                          {user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'TMPA User'}
+                          {user?.user_metadata?.full_name || user?.email?.split('@')[0] || '-'}
                         </div>
                       </div>
                       <div>
@@ -1033,7 +1033,7 @@ export function SettingsModal({
                           {lang === 'id' ? 'Email Terdaftar' : 'Registered Email'}
                         </label>
                         <div className="bg-white p-4 rounded-xl border border-slate-200 text-slate-900 font-semibold text-[15px] shadow-xs flex items-center justify-between">
-                          <span className="truncate">{user?.email || 'user@tmpa.example'}</span>
+                          <span className="truncate">{user?.email || '-'}</span>
                         </div>
                       </div>
                       <div>
@@ -1041,7 +1041,7 @@ export function SettingsModal({
                           {lang === 'id' ? 'User Identifier (Supabase UUID)' : 'User Identifier (Supabase UUID)'}
                         </label>
                         <div className="bg-white p-4 rounded-xl border border-slate-200 text-slate-700 font-mono text-sm leading-relaxed shadow-xs flex items-center justify-between gap-3">
-                          <span className="truncate font-mono">{user?.id || 'tmpa-guest-uuid'}</span>
+                          <span className="truncate font-mono">{user?.id || '-'}</span>
                           {user?.id && (
                             <button
                               type="button"

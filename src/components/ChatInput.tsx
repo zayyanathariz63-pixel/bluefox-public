@@ -171,7 +171,7 @@ export function ChatInput({
   const [motionModeType, setMotionModeType] = useState<'prompt' | 'code'>('prompt');
   const [selectedMotionModel, setSelectedMotionModel] = useState<string>(() => {
     const saved = propSelectedMotionModel || (typeof window !== 'undefined' ? localStorage.getItem('tmpa_motion_model') : null);
-    if (!saved || saved === 'agnes-3.0-flash') return 'agnes-2.5-flash';
+    if (!saved) return 'agnes-2.5-flash';
     return saved;
   });
   const [isMotionModelOpen, setIsMotionModelOpen] = useState(false);
@@ -182,7 +182,7 @@ export function ChatInput({
 
   useEffect(() => {
     if (propSelectedMotionModel) {
-      setSelectedMotionModel(propSelectedMotionModel === 'agnes-3.0-flash' ? 'agnes-2.5-flash' : propSelectedMotionModel);
+      setSelectedMotionModel(propSelectedMotionModel);
     }
   }, [propSelectedMotionModel]);
 
@@ -202,7 +202,6 @@ export function ChatInput({
   }, [isMotionModelOpen]);
 
   const handleSelectMotionModel = (modelId: string) => {
-    if (modelId === 'agnes-3.0-flash') return;
     setSelectedMotionModel(modelId);
     try {
       localStorage.setItem('tmpa_motion_model', modelId);
@@ -1059,14 +1058,16 @@ export function ChatInput({
           setIsCommandModalOpen(false);
 
           // Jika user tulis garis miring (/), panggil Edge Function function-calling-bluefox
-          setIsCallingMcpEdge(true);
-          callFunctionCallingEdge({
-            sessionId: sessionId || (typeof window !== 'undefined' ? localStorage.getItem('tmpa_last_active_session_id') : '') || 'active-session',
-            userId: user?.id || 'guest-user',
-            userMessage: val
-          }).finally(() => {
-            setIsCallingMcpEdge(false);
-          });
+          if (user?.id) {
+            setIsCallingMcpEdge(true);
+            callFunctionCallingEdge({
+              sessionId: sessionId || (typeof window !== 'undefined' ? localStorage.getItem('tmpa_last_active_session_id') : '') || 'active-session',
+              userId: user.id,
+              userMessage: val
+            }).finally(() => {
+              setIsCallingMcpEdge(false);
+            });
+          }
 
           return;
         }

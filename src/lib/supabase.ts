@@ -84,8 +84,14 @@ export const BLUEFOX_MODELS = [
   }
 ];
 
-export async function invokeBluefoxProcessor(payload: any, signal?: AbortSignal) {
-  const edgeFunctionUrl = 'https://jjlanjshpyklqayjzxyy.supabase.co/functions/v1/bluefox-processor-';
+export const BLUEFOX_PROCESSOR_EDGE_URL = 'https://jjlanjshpyklqayjzxyy.supabase.co/functions/v1/bluefox-processor-';
+export const PROCESS_MEDIA_EDGE_URL = 'https://jjlanjshpyklqayjzxyy.supabase.co/functions/v1/process-media';
+
+async function dispatchBluefoxEdgeFunction(
+  edgeFunctionUrl: string,
+  payload: any,
+  signal?: AbortSignal
+) {
   const anonKey = supabaseKey || (import.meta as any)?.env?.VITE_SUPABASE_ANON_KEY || 'sb_publishable_zXY2aPqOnPt7j1QKdoZFxQ_x6rOon0U';
 
   // Pastikan ID model selalu terisi sesuai spesifikasi Edge Function / Router:
@@ -93,31 +99,6 @@ export async function invokeBluefoxProcessor(payload: any, signal?: AbortSignal)
   // 2. Bluefox Standard --> agnes-2.5-flash
   // 3. Bluefox Dilo --> glm-4.7-flash
   const safePayload: any = { ...(payload || {}) };
-
-  // Deteksi apakah request ini untuk 3 model bawaan Bluefox
-  const isBluefoxModel = 
-    safePayload.is_bluefox_native === true ||
-    safePayload.isBluefoxNative === true ||
-    safePayload.model === 'agnes-3.0-flash' || 
-    safePayload.model === 'agnes-2.5-flash' || 
-    safePayload.model === 'glm-4.7-flash' || 
-    safePayload.model === 'deepseek-v4.1-flash-free' || 
-    safePayload.model === 'jev' || 
-    safePayload.model === 'laguna-s-2.1' ||
-    safePayload.model === 'tencent-hy3-free' ||
-    safePayload.model_id === 'agnes-3.0-flash' || 
-    safePayload.model_id === 'agnes-2.5-flash' || 
-    safePayload.model_id === 'glm-4.7-flash' || 
-    safePayload.model_id === 'deepseek-v4.1-flash-free' || 
-    safePayload.model_id === 'jev' || 
-    safePayload.model_id === 'laguna-s-2.1' ||
-    safePayload.model_id === 'tencent-hy3-free' ||
-    safePayload.selected_model === 'agnes-3.0-flash' ||
-    safePayload.selected_model === 'agnes-2.5-flash' ||
-    safePayload.selected_model === 'glm-4.7-flash' ||
-    safePayload.selected_model === 'deepseek-v4.1-flash-free' ||
-    safePayload.selected_model === 'tencent-hy3-free' ||
-    safePayload.selected_model === 'laguna-s-2.1';
 
   // Selalu bersihkan field custom API dan gunakan native Bluefox model
   delete safePayload.api_id;
@@ -131,10 +112,19 @@ export async function invokeBluefoxProcessor(payload: any, signal?: AbortSignal)
   delete safePayload.custom_api;
   delete safePayload.custom_api_id;
 
-  // Normalisasi ID model resmi (agnes-3.0-flash sementara dikunci ke agnes-2.5-flash karena kendala provider Neosantara)
+  // Normalisasi ID model resmi (Vision otomatis menggunakan Bluefox Pro / agnes-3.0-flash)
+  const hasVisionFlag = Boolean(
+    safePayload.is_vision ||
+    safePayload.isVision ||
+    safePayload.vision_messages ||
+    (Array.isArray(safePayload.images) && safePayload.images.length > 0) ||
+    (Array.isArray(safePayload.image_urls) && safePayload.image_urls.length > 0)
+  );
   let normalized = 'agnes-2.5-flash';
   const m = (safePayload.model_id || safePayload.model || safePayload.selected_model || '').toLowerCase();
-  if (m.includes('glm') || m.includes('dilo') || m.includes('deepseek') || m.includes('laguna')) {
+  if (hasVisionFlag || m.includes('3.0') || m.includes('pro') || m.includes('v2')) {
+    normalized = 'agnes-3.0-flash';
+  } else if (m.includes('glm') || m.includes('dilo') || m.includes('deepseek') || m.includes('laguna')) {
     normalized = 'glm-4.7-flash';
   } else {
     normalized = 'agnes-2.5-flash';
@@ -149,7 +139,7 @@ export async function invokeBluefoxProcessor(payload: any, signal?: AbortSignal)
   safePayload.resolved_model = normalized;
   safePayload.resolvedModel = normalized;
 
-  // Pastikan sessionId dan userMessage wajib terisi sesuai kontrak Edge Function bluefox-processor-
+  // Pastikan sessionId dan userMessage wajib terisi sesuai kontrak Edge Function bluefox
   const resolvedSessionId =
     safePayload.sessionId ||
     safePayload.session_id ||
@@ -253,6 +243,10 @@ export async function invokeBluefoxProcessor(payload: any, signal?: AbortSignal)
     }
   }
 
+  if (response.status === 401 && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('tmpa_session_lost'));
+  }
+
   // 4. Parse respons
   let data: any = {};
   const textResponse = await response.text();
@@ -271,6 +265,19 @@ export async function invokeBluefoxProcessor(payload: any, signal?: AbortSignal)
   }
 
   return data;
+}
+
+export async function invokeBluefoxProcessor(payload: any, signal?: AbortSignal) {
+  return await dispatchBluefoxEdgeFunction(BLUEFOX_PROCESSOR_EDGE_URL, payload, signal);
+}
+
+/**
+ * Pemanggilan langsung ke Supabase Edge Function 'process-media'
+ * untuk media yang diunggah (gambar dan video yang dikonversi menjadi gambar frame).
+ * Endpoint: https://jjlanjshpyklqayjzxyy.supabase.co/functions/v1/process-media
+ */
+export async function invokeProcessMedia(payload: any, signal?: AbortSignal) {
+  return await dispatchBluefoxEdgeFunction(PROCESS_MEDIA_EDGE_URL, payload, signal);
 }
 
 /**
@@ -376,15 +383,8 @@ export async function createNewSession(firstPrompt: string = 'Percakapan Baru', 
   const validId = customId ? getValidUUID(customId) : undefined;
 
   if (!user) {
-    console.warn('User belum terautentikasi di Supabase. Menggunakan sesi lokal.');
-    const fallbackId = validId || getValidUUID(null);
-    currentSessionId = fallbackId;
-    return {
-      id: fallbackId,
-      title,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString()
-    };
+    console.warn('User belum terautentikasi di Supabase.');
+    return null;
   }
   
   if (validId) {
@@ -834,7 +834,7 @@ export async function sendMessageToSupabase(
         .from('conversations')
         .upsert([convPayload], { onConflict: 'id' });
     } catch {
-      // Abaikan jika tabel conversations tidak dibuat atau kendala RLS guest
+      // Abaikan jika tabel conversations tidak dibuat atau kendala RLS
     }
 
     // 2. Siapkan payload pesan
@@ -1054,16 +1054,16 @@ export async function resetUserLimits(userId: string) {
  * Default Models Mapping (Bluefox AI)
  */
 export const DEFAULT_MODELS: Record<string, string> = {
-  // Lineup Model Aktif (agnes-3.0-flash dikunci sementara -> fallback ke agnes-2.5-flash)
-  "agnes-3.0-flash": "agnes-2.5-flash",
+  // Lineup Model Aktif
+  "agnes-3.0-flash": "agnes-3.0-flash",
   "agnes-2.5-flash": "agnes-2.5-flash",
   "glm-4.7-flash": "glm-4.7-flash",
   "deepseek-v4.1-flash-free": "glm-4.7-flash",
 
   // Nama Display & Aliases
-  "bluefox-pro": "agnes-2.5-flash",
-  "bluefox_pro": "agnes-2.5-flash",
-  "pro": "agnes-2.5-flash",
+  "bluefox-pro": "agnes-3.0-flash",
+  "bluefox_pro": "agnes-3.0-flash",
+  "pro": "agnes-3.0-flash",
   "bluefox-standard": "agnes-2.5-flash",
   "bluefox_standard": "agnes-2.5-flash",
   "bluefox_standar": "agnes-2.5-flash",
@@ -1196,6 +1196,7 @@ export async function consumeAiLimit(
 ): Promise<{ 
   success: boolean; 
   isLimitExceeded?: boolean; 
+  isSessionMissing?: boolean;
   isDevMode?: boolean; 
   message?: string; 
   remaining_5h?: number; 
@@ -1204,13 +1205,7 @@ export async function consumeAiLimit(
   used_weekly?: number;
 }> {
   try {
-    // 1. Cek apakah Mode Development / No Limit aktif di perangkat lokal user
-    if (isLocalDevMode()) {
-      console.log('Mode Development aktif (No Limit). Melewati pengecekan kuota.');
-      return { success: true, isDevMode: true, message: 'Mode Development aktif (No Limit).' };
-    }
-
-    // 2. Ambil UUID user jika belum disediakan
+    // 1. Ambil UUID user yang terautentikasi terlebih dahulu
     let userUuid = userId;
     if (!userUuid) {
       const { data: { user: authUser } } = await supabase.auth.getUser();
@@ -1218,8 +1213,17 @@ export async function consumeAiLimit(
     }
 
     if (!userUuid) {
-      // Jika guest atau tidak ada sesi auth, jangan blokir
-      return { success: true, message: 'Guest session' };
+      return {
+        success: false,
+        isSessionMissing: true,
+        message: 'Sesi login Anda tidak ditemukan atau telah berakhir. Silakan login ulang ke account.tmpa.my.id.'
+      };
+    }
+
+    // 2. Cek apakah Mode Development / No Limit aktif di perangkat lokal user
+    if (isLocalDevMode()) {
+      console.log('Mode Development aktif (No Limit). Melewati pengecekan kuota.');
+      return { success: true, isDevMode: true, message: 'Mode Development aktif (No Limit).' };
     }
 
     // 3. Cek langsung ke tabel public.user_limits

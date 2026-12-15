@@ -25,6 +25,7 @@ import { PWAInstallButton } from './components/PWAInstallButton';
 import { HalloweenEasterEgg, EasterEggType } from './components/HalloweenEasterEgg';
 import { RoleBadgePill } from './components/RoleBadgePill';
 import { BluefoxLiveModal } from './components/BluefoxLiveModal';
+import { SessionExpiredModal } from './components/SessionExpiredModal';
 import { 
   SavedAccount, 
   recordCurrentSession, 
@@ -58,6 +59,7 @@ import {
   consumeAiLimit,
   supabaseKey,
   invokeBluefoxProcessor,
+  invokeProcessMedia,
   DEFAULT_MODELS,
   getModelDisplayName,
   createNewSession,
@@ -270,13 +272,15 @@ export default function App() {
 
   const [selectedModel, setSelectedModel] = useState<SupportedModel>(() => {
     try {
+      if (localStorage.getItem('tmpa_vision_active') === 'true') {
+        return 'agnes-3.0-flash';
+      }
       const saved = localStorage.getItem('tmpa_selected_model');
-      if (saved === 'agnes-2.5-flash' || saved === 'glm-4.7-flash') {
+      if (saved === 'agnes-3.0-flash' || saved === 'agnes-2.5-flash' || saved === 'glm-4.7-flash') {
         return saved as SupportedModel;
       }
-      // Agnes 3.0 sementara dikunci karena eror di provider Neosantara -> fallback ke agnes-2.5-flash
-      if (saved === 'agnes-3.0-flash' || saved === 'agnes-2.0-flash' || saved === 'bluefox_pro' || saved === 'bluefox-pro' || saved === 'pro') {
-        return 'agnes-2.5-flash';
+      if (saved === 'agnes-2.0-flash' || saved === 'bluefox_pro' || saved === 'bluefox-pro' || saved === 'pro') {
+        return 'agnes-3.0-flash';
       }
       if (saved === 'tencent-hy3-free' || saved === 'bluefox_standard' || saved === 'bluefox-standard' || saved === 'tmpa_v1' || saved === 'jev' || saved === 'standard') {
         return 'agnes-2.5-flash';
@@ -312,7 +316,7 @@ export default function App() {
   const [selectedMotionModel, setSelectedMotionModel] = useState<string>(() => {
     try {
       const saved = localStorage.getItem('tmpa_motion_model');
-      if (!saved || saved === 'agnes-3.0-flash') return 'agnes-2.5-flash';
+      if (!saved) return 'agnes-2.5-flash';
       return saved;
     } catch {
       return 'agnes-2.5-flash';
@@ -390,10 +394,10 @@ export default function App() {
 
   const handleEnableVision = () => {
     setIsVisionActive(true);
-    setSelectedModel('agnes-2.5-flash');
+    setSelectedModel('agnes-3.0-flash');
     try {
       localStorage.setItem('tmpa_vision_active', 'true');
-      localStorage.setItem('tmpa_selected_model', 'agnes-2.5-flash');
+      localStorage.setItem('tmpa_selected_model', 'agnes-3.0-flash');
     } catch {}
     setIsVisionSelectorOpen(false);
   };
@@ -407,13 +411,8 @@ export default function App() {
   };
 
   const handleSelectModel = (modelId: SupportedModel) => {
-    if (modelId === 'agnes-3.0-flash') {
-      setVisionLockedNotice("Model Bluefox Pro (agnes-3.0-flash) sedang dikunci sementara karena error pada provider Neosantara. Gunakan Bluefox Standard (agnes-2.5-flash) atau Bluefox Dilo.");
-      setTimeout(() => setVisionLockedNotice(null), 4500);
-      return;
-    }
-    if (isVisionActive && modelId !== 'agnes-2.5-flash') {
-      setVisionLockedNotice("Mode Vision sedang aktif: Model dikunci ke Bluefox Standard (agnes-2.5-flash). Nonaktifkan Vision di menu Vision jika ingin memilih model lain.");
+    if (isVisionActive && modelId !== 'agnes-3.0-flash') {
+      setVisionLockedNotice("Mode Vision sedang aktif: Model dikunci ke Bluefox Pro (agnes-3.0-flash). Nonaktifkan Vision di menu Vision jika ingin memilih model lain.");
       setTimeout(() => setVisionLockedNotice(null), 4000);
       return;
     }
@@ -640,16 +639,17 @@ export default function App() {
         window.location.hash.includes('share-') ||
         window.location.search.includes('share=');
       if (isShareRoute) return 'chat';
-      const lastSessionId = localStorage.getItem('tmpa_last_active_session_id');
-      const localSessions = localStorage.getItem('tmpa_chat_sessions');
-      if (lastSessionId || (localSessions && localSessions !== '[]') || currentPath.startsWith('/screen-')) {
-        return 'chat';
-      }
     }
     return 'landing';
   });
   const [user, setUser] = useState<any>(null);
   const [userTier, setUserTier] = useState<string>('Loading...');
+  const [sessionLostModal, setSessionLostModal] = useState<{
+    isOpen: boolean;
+    reason: 'session_lost' | 'login_required';
+  }>({ isOpen: false, reason: 'session_lost' });
+  const isManualLogoutRef = useRef(false);
+  const hadActiveSessionRef = useRef(false);
   const roleBadge = getUserRoleBadge(user);
   const isAdminBadge = roleBadge === 'admin';
   const isCoAdmin = isUserCoAdmin(user);
@@ -679,6 +679,8 @@ export default function App() {
   // Rekam akun aktif saat ini ke daftar akun lokal perangkat (localStorage)
   useEffect(() => {
     if (user) {
+      hadActiveSessionRef.current = true;
+      setSessionLostModal(prev => (prev.isOpen ? { isOpen: false, reason: 'session_lost' } : prev));
       recordCurrentSession(user, userTier);
     }
   }, [user, userTier]);
@@ -778,7 +780,7 @@ export default function App() {
       console.warn("Gagal cek session saat klik Start:", err);
     }
 
-    // Arahkan ke halaman verifikasi sesi Bluefox (/verify)
+    // Arahkan ke halaman verifikasi sesi Bluefox (/verify) di domain TMPA
     if (typeof window !== 'undefined') {
       if (window.location.hostname === 'bluefox.tmpa.my.id') {
         window.location.href = 'https://bluefox.tmpa.my.id/verify';
@@ -789,18 +791,24 @@ export default function App() {
       }
     }
 
-    // Lingkungan preview / local dev: langsung masuk ke chat
-    setAppState('chat');
+    // Akun guest dihapus: wajib login via account.tmpa.my.id
+    setSessionLostModal({ isOpen: true, reason: 'login_required' });
   };
 
   const handleLogout = async () => {
+    isManualLogoutRef.current = true;
+    hadActiveSessionRef.current = false;
     try {
       await supabase.auth.signOut();
     } catch (err) {
       console.error("Gagal signOut manual:", err);
     }
     setUser(null);
+    setSessionLostModal({ isOpen: false, reason: 'session_lost' });
     setAppState('landing');
+    setTimeout(() => {
+      isManualLogoutRef.current = false;
+    }, 1000);
   };
 
   // Handler Berpindah Akun Instan dari Popup Bottom Sheet
@@ -947,7 +955,7 @@ export default function App() {
     if (session && session.messages && session.messages.length > 0) {
       setMessages(session.messages);
       if (session.model) {
-        setSelectedModel(session.model === 'agnes-3.0-flash' ? 'agnes-2.5-flash' : (session.model as any));
+        setSelectedModel(session.model as any);
       }
     } else {
       setMessages([]);
@@ -962,7 +970,7 @@ export default function App() {
           title: session?.title || 'Percakapan',
           messages: session?.messages || [],
           updatedAt: Date.now(),
-          model: session?.model === 'agnes-3.0-flash' ? 'agnes-2.5-flash' : ((session?.model as any) || 'agnes-2.5-flash'),
+          model: (session?.model as any) || 'agnes-2.5-flash',
           isPinned: false
         },
         ...prev
@@ -1412,23 +1420,37 @@ export default function App() {
           console.warn("Gagal mendapatkan sesi lokal:", localSessErr);
         }
 
-        // 5. TIDAK ADA SESI: JIKA USER SUDAH ADA SESI LOKAL, TETAP DI CHAT TANPA LOADING
+        // 5. TIDAK ADA SESI: AKUN GUEST DIHAPUS.
+        // Jika sebelumnya pengguna memiliki jejak sesi lokal / akun tersimpan, tampilkan popup tegas untuk login ulang ke account.tmpa.my.id.
         const hasLocalSessions = localStorage.getItem('tmpa_chat_sessions');
         const lastSessionId = localStorage.getItem('tmpa_last_active_session_id');
-        if ((hasLocalSessions && hasLocalSessions !== '[]') || lastSessionId) {
-          console.log("Sesi lokal pengguna ditemukan. Mempertahankan ruang chat.");
-          setAppState('chat');
+        const savedProfile = localStorage.getItem('tmpa_user_profile');
+        const savedAccount = localStorage.getItem('tmpa_selected_account');
+        const savedAccountsList = localStorage.getItem('tmpa_saved_accounts');
+        const hadPriorSessionTraces = Boolean(
+          (hasLocalSessions && hasLocalSessions !== '[]') ||
+          lastSessionId ||
+          savedProfile ||
+          savedAccount ||
+          (savedAccountsList && savedAccountsList !== '[]')
+        );
+
+        setUser(null);
+        setAppState('landing');
+        if (hadPriorSessionTraces) {
+          console.warn("Sesi akun tidak ditemukan atau berakhir. Meminta login ulang ke account.tmpa.my.id.");
+          setSessionLostModal({ isOpen: true, reason: 'session_lost' });
         } else {
           console.log("Tidak ada sesi terdeteksi. Menampilkan Landing Page.");
-          setAppState('landing');
         }
       } catch (err: any) {
         console.error("Gagal verifikasi sesi utama:", err);
         const hasLocalSessions = localStorage.getItem('tmpa_chat_sessions');
-        if (hasLocalSessions && hasLocalSessions !== '[]') {
-          setAppState('chat');
-        } else {
-          setAppState('landing');
+        const lastSessionId = localStorage.getItem('tmpa_last_active_session_id');
+        setUser(null);
+        setAppState('landing');
+        if ((hasLocalSessions && hasLocalSessions !== '[]') || lastSessionId) {
+          setSessionLostModal({ isOpen: true, reason: 'session_lost' });
         }
       } finally {
         setAuthChecking(false);
@@ -1437,15 +1459,21 @@ export default function App() {
 
     checkAuthAndCallback();
 
-    // Listener perubahan state auth (menjaga sesi tetap hidup saat token direfresh otomatis)
+    // Listener perubahan state auth (mendeteksi hilangnya sesi atau token kedaluwarsa)
     const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
       console.log("🔔 Auth Event terjadi:", event);
       if (session?.user) {
+        hadActiveSessionRef.current = true;
         setUser(session.user);
+        setSessionLostModal({ isOpen: false, reason: 'session_lost' });
         setAppState('chat');
-      } else if (event === 'SIGNED_OUT') {
+      } else if (event === 'SIGNED_OUT' || (!session?.user && hadActiveSessionRef.current)) {
         setUser(null);
-        setAppState('landing');
+        if (isManualLogoutRef.current) {
+          setAppState('landing');
+        } else {
+          setSessionLostModal({ isOpen: true, reason: 'session_lost' });
+        }
       }
     });
 
@@ -1455,6 +1483,55 @@ export default function App() {
       }
     };
   }, []);
+
+  // Watchdog kehilangan sesi (401 dari Edge Function, focus kembali, atau pengecekan berkala saat berada di ruang chat)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const handleSessionLostEvent = () => {
+      if (isManualLogoutRef.current) return;
+      setUser(null);
+      setSessionLostModal({ isOpen: true, reason: 'session_lost' });
+    };
+
+    const verifyActiveSession = async () => {
+      if (authChecking || isSyncingSSO || isManualLogoutRef.current) return;
+      if (appState !== 'chat' || sharedAccessMode === 'read') return;
+      try {
+        const { data: { session }, error } = await supabase.auth.getSession();
+        if (error || !session?.user) {
+          setUser(null);
+          setSessionLostModal({ isOpen: true, reason: 'session_lost' });
+        }
+      } catch {
+        setUser(null);
+        setSessionLostModal({ isOpen: true, reason: 'session_lost' });
+      }
+    };
+
+    const onVisibilityOrFocus = () => {
+      if (!document.hidden) {
+        verifyActiveSession();
+      }
+    };
+
+    window.addEventListener('tmpa_session_lost', handleSessionLostEvent);
+    document.addEventListener('visibilitychange', onVisibilityOrFocus);
+    window.addEventListener('focus', onVisibilityOrFocus);
+    const interval = setInterval(verifyActiveSession, 45000);
+
+    // Jika sedang di ruang chat namun user null dan bukan mode baca publik, langsung munculkan popup tegas
+    if (appState === 'chat' && !authChecking && !isSyncingSSO && !user && sharedAccessMode !== 'read' && !isManualLogoutRef.current) {
+      setSessionLostModal({ isOpen: true, reason: 'session_lost' });
+    }
+
+    return () => {
+      window.removeEventListener('tmpa_session_lost', handleSessionLostEvent);
+      document.removeEventListener('visibilitychange', onVisibilityOrFocus);
+      window.removeEventListener('focus', onVisibilityOrFocus);
+      clearInterval(interval);
+    };
+  }, [appState, authChecking, isSyncingSSO, user, sharedAccessMode]);
 
   useEffect(() => {
     if (user && hasValidConfig) {
@@ -1972,6 +2049,23 @@ export default function App() {
     const hasMedia = mediaList.length > 0;
     if ((!userText && !imageUrl && !hasMedia) || isLoading) return;
 
+    // Wajib memiliki sesi autentikasi aktif (tanpa mode guest)
+    let ensuredUserId = user?.id;
+    if (!ensuredUserId) {
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (session?.user) {
+          ensuredUserId = session.user.id;
+          setUser(session.user);
+        }
+      } catch {}
+    }
+    if (!ensuredUserId) {
+      setUser(null);
+      setSessionLostModal({ isOpen: true, reason: 'session_lost' });
+      return;
+    }
+
     // =========================================================================
     // 0. CEK INTERCEPT SYSTEM CONTROLLER (@image, @video, @bluefox, @theme, @memory standalone)
     // =========================================================================
@@ -2173,8 +2267,8 @@ export default function App() {
 
 | Account Data | Information Detail |
 | :--- | :--- |
-| **User ID** | \`${user?.id || 'guest-user'}\` |
-| **Active Email** | \`${user?.email || 'user@example.com'}\` |
+| **User ID** | \`${user?.id || '-'}\` |
+| **Active Email** | \`${user?.email || '-'}\` |
 | **Tier / Plan** | \`${userTier || 'Tier 1 Pro'}\` |${adminRowEn}
 | **Active Session ID** | \`${currentSessionId || 'New Session'}\` |
 | **Authentication Status** | \`[VERIFIED & ACTIVE]\` |
@@ -2183,8 +2277,8 @@ export default function App() {
 
 | Data Akun | Detail Informasi |
 | :--- | :--- |
-| **User ID** | \`${user?.id || 'guest-user'}\` |
-| **Email Aktif** | \`${user?.email || 'user@example.com'}\` |
+| **User ID** | \`${user?.id || '-'}\` |
+| **Email Aktif** | \`${user?.email || '-'}\` |
 | **Paket / Tier** | \`${userTier || 'Tier 1 Pro'}\` |${adminRowId}
 | **Sesi ID Aktif** | \`${currentSessionId || 'Sesi Baru'}\` |
 | **Status Autentikasi** | \`[TERVERIFIKASI & AKTIF]\` |
@@ -2524,19 +2618,31 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
     setErrorState(null);
 
     let timeoutId: any = null;
+    let requestTimeoutSec = isMotionReq ? 600 : 80;
     let aiReplyText = '';
     let effectiveConvId = currentSessionId || getValidUUID(null);
 
     try {
-      // Ambil UUID user yang sedang login secara dinamis
+      // Ambil UUID user yang sedang login secara dinamis (wajib terautentikasi)
       let activeUserId = user?.id;
       if (!activeUserId) {
         const { data: authData } = await supabase.auth.getUser();
         activeUserId = authData?.user?.id;
       }
+      if (!activeUserId) {
+        const { data: sessionData } = await supabase.auth.getSession();
+        activeUserId = sessionData?.session?.user?.id;
+      }
+      if (!activeUserId) {
+        setIsLoading(false);
+        setIsMotionLoading(false);
+        setUser(null);
+        setSessionLostModal({ isOpen: true, reason: 'session_lost' });
+        return;
+      }
 
-      // 3 model bawaan Bluefox (Bluefox Standard default, Bluefox Dilo, Bluefox Pro terkunci)
-      const currentModelName = (selectedModel === 'agnes-3.0-flash' ? 'agnes-2.5-flash' : (selectedModel || 'agnes-2.5-flash')).trim();
+      // 3 model bawaan Bluefox (Bluefox Pro, Bluefox Standard, Bluefox Dilo)
+      const currentModelName = (selectedModel || 'agnes-2.5-flash').trim();
       const isBluefoxNative = true;
 
       // Filter gambar nyata (WebP, PNG, GIF, JPG/JPEG, termasuk seluruh frame video tanpa batas) untuk vision
@@ -2572,6 +2678,10 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
 
       const onlyImageUrl = collectedImageUrls.length > 0 ? collectedImageUrls[0] : null;
       const hasRealImage = collectedImageUrls.length > 0;
+      const shouldUseProcessMedia = Boolean(
+        hasRealImage || mediaBundles.some(m => m.type === 'video')
+      );
+      requestTimeoutSec = isMotionReq ? 600 : (shouldUseProcessMedia ? 150 : 80);
 
       // KEBUTUHAN 3: Analisis apa yang dikirim pengguna
       // Jika prompt berisi format JSON, MD, TXT, YML, YAML atau tidak ada gambar nyata, mode Vision HARUS nonaktif
@@ -2587,10 +2697,10 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
         } catch {}
       }
 
-      // Vision dipindahkan dan dikunci ke Bluefox Standard (agnes-2.5-flash)
+      // Vision menggunakan dan dikunci ke Bluefox Pro (agnes-3.0-flash)
       const currentEffectiveModel = isVisionNow 
-        ? 'agnes-2.5-flash' 
-        : (selectedModel === 'agnes-3.0-flash' ? 'agnes-2.5-flash' : selectedModel);
+        ? 'agnes-3.0-flash' 
+        : (selectedModel || 'agnes-2.5-flash');
 
       // =========================================================================
       // B. PENGECEKAN LIMIT KLIEN: CEK LANGSUNG KE TABEL public.user_limits DI SUPABASE
@@ -2612,6 +2722,15 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
         if (userUuid) {
           // Panggil consumeAiLimit yang memeriksa langsung ke tabel public.user_limits
           const limitResult = await consumeAiLimit(userUuid, currentEffectiveModel, isVisionNow);
+
+          // Jika sesi login hilang/tidak valid, blokir dan minta login ulang
+          if (limitResult.isSessionMissing) {
+            setIsLoading(false);
+            setIsMotionLoading(false);
+            setUser(null);
+            setSessionLostModal({ isOpen: true, reason: 'session_lost' });
+            return;
+          }
 
           // HANYA jika kuota di tabel public.user_limits benar-benar telah mencapai 100%
           if (limitResult.isLimitExceeded) {
@@ -2771,7 +2890,7 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
       });
 
       abortControllerRef.current = new AbortController();
-      timeoutId = setTimeout(() => abortControllerRef.current?.abort(), isMotionReq ? 600000 : 80000);
+      timeoutId = setTimeout(() => abortControllerRef.current?.abort(), requestTimeoutSec * 1000);
 
       // =========================================================================
       // DUAL-ENGINE FALLBACK WEB SEARCH INTENT DETECTION & CONTEXT INJECTION (3-5 MULTI-SEARCH + ADVANCE)
@@ -2897,21 +3016,23 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
       //    - agnes-2.5-flash (Bluefox Standard)
       //    - glm-4.7-flash (Bluefox Dilo)
       // =========================================================================
-      // Ambil nama model yang dipilih user (agnes-3.0-flash dikunci -> fallback ke agnes-2.5-flash)
-      const rawChosenName = (currentEffectiveModel || (selectedModel === 'agnes-3.0-flash' ? 'agnes-2.5-flash' : selectedModel) || 'agnes-2.5-flash').trim();
+      // Ambil nama model yang dipilih user
+      const rawChosenName = (currentEffectiveModel || selectedModel || 'agnes-2.5-flash').trim();
 
       // Cek kecocokan terhadap model aktif Bluefox
-      const isStandardMatch = 
-        rawChosenName === 'agnes-2.5-flash' || 
+      const isProMatch =
         rawChosenName === 'agnes-3.0-flash' ||
-        rawChosenName === 'bluefox_standard' || 
-        rawChosenName === 'bluefox-standard' || 
         rawChosenName === 'bluefox_pro' ||
         rawChosenName === 'bluefox-pro' ||
+        rawChosenName === 'pro';
+
+      const isStandardMatch = 
+        rawChosenName === 'agnes-2.5-flash' || 
+        rawChosenName === 'bluefox_standard' || 
+        rawChosenName === 'bluefox-standard' || 
         rawChosenName === 'tencent-hy3-free' || 
         rawChosenName === 'jev' || 
-        rawChosenName === 'tmpa_v1' ||
-        (selectedModel as string) === 'agnes-2.5-flash';
+        rawChosenName === 'tmpa_v1';
 
       const isDiloMatch = 
         rawChosenName === 'glm-4.7-flash' || 
@@ -2921,8 +3042,7 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
         rawChosenName === 'dilo' || 
         rawChosenName === 'glm' ||
         rawChosenName === 'laguna-s-2.1' || 
-        rawChosenName === 'longcat-2.0-free' ||
-        (selectedModel as string) === 'glm-4.7-flash';
+        rawChosenName === 'longcat-2.0-free';
 
       const isMotionTriggered = isUserAdmin(user) && lowerText.includes('@motion');
       const activeSystemPrompt = isMotionTriggered
@@ -2933,9 +3053,11 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
         : (customInstruction || "");
 
       let internalModelId = 'agnes-2.5-flash';
-      if (isDiloMatch && !isVisionNow) {
+      if (isVisionNow || isProMatch) {
+        internalModelId = 'agnes-3.0-flash';
+      } else if (isDiloMatch) {
         internalModelId = 'glm-4.7-flash';
-      } else {
+      } else if (isStandardMatch) {
         internalModelId = 'agnes-2.5-flash';
       }
 
@@ -2982,9 +3104,9 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
       };
 
       if (onlyImageUrl) {
-        // Format standar + format multimodal OpenAI/Neosantara resmi untuk agnes-2.5-flash Vision:
+        // Format standar + format multimodal OpenAI/Neosantara resmi untuk agnes-3.0-flash Vision:
         // content: [{ type: "text", text }, { type: "image_url", image_url: { url } }]
-        const agnes25ContentParts: Array<
+        const agnesVisionContentParts: Array<
           | { type: 'text'; text: string }
           | { type: 'image_url'; image_url: { url: string } }
         > = [
@@ -3002,13 +3124,13 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
           })),
           {
             role: 'user',
-            content: agnes25ContentParts,
+            content: agnesVisionContentParts,
           },
         ];
 
         chatPayload.vision_format = 'openai_multimodal';
-        chatPayload.content_parts = agnes25ContentParts;
-        chatPayload.multimodal_content = agnes25ContentParts;
+        chatPayload.content_parts = agnesVisionContentParts;
+        chatPayload.multimodal_content = agnesVisionContentParts;
         chatPayload.vision_messages = visionMessages;
         chatPayload.messages = visionMessages;
         chatPayload.image_url = onlyImageUrl;
@@ -3036,10 +3158,10 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
 
       // Panggil Supabase Edge Function:
       // Pemicu Edge Function function-calling-bluefox jika prompt berupa slash command (misal /google workspace)
-      if (userText.trim().startsWith('/')) {
+      if (userText.trim().startsWith('/') && activeUserId) {
         callFunctionCallingEdge({
           sessionId: effectiveConvId,
-          userId: activeUserId || 'guest-user',
+          userId: activeUserId,
           userMessage: userText
         }).catch(err => {
           console.warn('[function-calling-bluefox execution ping]:', err);
@@ -3052,8 +3174,7 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
       let motionMessageId: string | undefined = undefined;
 
       if (isMotionTriggered) {
-        const rawMotionModel = motionModelOverride || selectedMotionModel || 'agnes-2.5-flash';
-        const chosenMotionModel = rawMotionModel === 'agnes-3.0-flash' ? 'agnes-2.5-flash' : rawMotionModel;
+        const chosenMotionModel = motionModelOverride || selectedMotionModel || 'agnes-2.5-flash';
 
         // 1. Simpan pesan user terlebih dahulu ke tabel message_bluefox
         try {
@@ -3119,7 +3240,9 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
         });
       } else {
         try {
-          const edgeData = await invokeBluefoxProcessor(chatPayload, abortControllerRef.current.signal);
+          const edgeData = shouldUseProcessMedia
+            ? await invokeProcessMedia(chatPayload, abortControllerRef.current.signal)
+            : await invokeBluefoxProcessor(chatPayload, abortControllerRef.current.signal);
           response = new Response(JSON.stringify(edgeData), {
             status: 200,
             headers: { "Content-Type": "application/json" }
@@ -3301,7 +3424,8 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
         } else if (status === 401 || status === 403 || /jwt|unauthorized|auth|autentikasi|permission/i.test(rawError)) {
           errorCategory = isId ? `Sesi Autentikasi Kedaluwarsa (HTTP ${status || 401})` : `Authentication Expired (HTTP ${status || 401})`;
           friendlyReason = isId ? 'Sesi otentikasi akun Anda telah kedaluwarsa atau belum terverifikasi dengan server Supabase.' : 'Your session authentication has expired or is not verified with the server.';
-          suggestion = isId ? 'Silakan muat ulang (refresh) halaman aplikasi atau masuk kembali (login) melalui halaman verifikasi untuk memperbarui sesi.' : 'Please refresh the page or re-login to renew your account session.';
+          suggestion = isId ? 'Silakan login ulang melalui account.tmpa.my.id untuk memperbarui sesi Anda.' : 'Please re-login via account.tmpa.my.id to renew your account session.';
+          setSessionLostModal({ isOpen: true, reason: 'session_lost' });
         } else if (status === 502 || /bad gateway/i.test(rawError)) {
           errorCategory = isId ? 'Gerbang Bermasalah (HTTP 502 Bad Gateway)' : 'Bad Gateway (HTTP 502 Bad Gateway)';
           friendlyReason = rawError || (isId ? 'Server perantara (Edge/Gateway) menerima respons tidak valid dari model AI upstream.' : 'The gateway/edge server received an invalid upstream AI response.');
@@ -3535,18 +3659,18 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
           return;
         }
 
-        // Penanganan waktu tunggu timeout 80 detik
+        // Penanganan waktu tunggu timeout
         const isId = lang === 'id';
         const timeoutMsg = [
-          `### ${isId ? 'Waktu Tunggu Pemrosesan Habis (Timeout 80 Detik)' : 'Processing Timeout (80s Timeout)'}`,
+          `### ${isId ? `Waktu Tunggu Pemrosesan Habis (Timeout ${requestTimeoutSec} Detik)` : `Processing Timeout (${requestTimeoutSec}s Timeout)`}`,
           '',
           isId 
-            ? 'Server AI membutuhkan waktu lebih dari 80 detik untuk memproses permintaan ini sehingga koneksi dihentikan otomatis.'
-            : 'The AI server took more than 80 seconds to complete this request and the connection was automatically closed.',
+            ? `Server AI membutuhkan waktu lebih dari ${requestTimeoutSec} detik untuk memproses permintaan ini sehingga koneksi dihentikan otomatis.`
+            : `The AI server took more than ${requestTimeoutSec} seconds to complete this request and the connection was automatically closed.`,
           '',
           `| Parameter | ${isId ? 'Keterangan' : 'Detail'} |`,
           '| :--- | :--- |',
-          `| **${isId ? 'Batas Waktu' : 'Time Limit'}** | ${isId ? '80 Detik' : '80 Seconds'} |`,
+          `| **${isId ? 'Batas Waktu' : 'Time Limit'}** | ${requestTimeoutSec} ${isId ? 'Detik' : 'Seconds'} |`,
           mediaList.length > 0 ? `| **${isId ? 'Berkas Lampiran' : 'Attachment Files'}** | ${mediaList.map(m => `\`${m.name}\``).join(', ')} |` : '',
           '',
           `> **${isId ? 'Saran Solusi:' : 'Suggested Solution:'}**`,
@@ -4424,11 +4548,11 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                       "text-xs truncate",
                       isBlueRilis ? "text-slate-400" : "text-slate-500"
                     )} title={user?.email || ''}>
-                      {user?.email || 'user@tmpa.example'}
+                      {user?.email || (lang === 'id' ? 'Sesi tidak aktif' : 'No active session')}
                     </span>
                     <div className="flex items-center gap-1.5 mt-0.5">
                       <span className="text-[10px] font-mono text-slate-400 truncate" title={user?.id || 'UUID'}>
-                        ID: {user?.id ? `${user.id.slice(0, 8)}...${user.id.slice(-4)}` : 'tmpa-guest'}
+                        ID: {user?.id ? `${user.id.slice(0, 8)}...${user.id.slice(-4)}` : (lang === 'id' ? 'Tidak ada sesi' : 'No session')}
                       </span>
                       {user?.id && (
                         <button
@@ -4578,35 +4702,58 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                 )}
                 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3 md:gap-4">
-                  {/* Bluefox Pro (agnes-3.0-flash) Choice - LOCKED due to Neosantara error */}
+                  {/* Bluefox Pro (agnes-3.0-flash) Choice - ACTIVE & VISION */}
                   <button 
                     onClick={() => handleSelectModel('agnes-3.0-flash')}
-                    className="flex flex-col text-left p-4 md:p-5 rounded-2xl border border-slate-200 bg-slate-50 opacity-65 cursor-not-allowed transition-all relative"
+                    className={`flex flex-col text-left p-4 md:p-5 rounded-2xl border transition-all relative cursor-pointer ${
+                      selectedModel === 'agnes-3.0-flash'
+                        ? 'bg-blue-50/70 border-2 border-blue-600 shadow-sm' 
+                        : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50'
+                    }`}
                   >
                     <div className="flex items-center justify-between mb-3.5 md:mb-4">
-                      <div className="w-9 h-9 md:w-10 md:h-10 rounded-xl flex items-center justify-center bg-slate-200 text-slate-500">
+                      <div className={`w-9 h-9 md:w-10 md:h-10 rounded-xl flex items-center justify-center ${
+                        selectedModel === 'agnes-3.0-flash' ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'
+                      }`}>
                         <Bot size={18} />
                       </div>
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-[10px] text-rose-600 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-full font-semibold flex items-center gap-1">
-                          <Lock size={11} /> Terkunci
-                        </span>
+                      <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                        {(() => {
+                          const effort = getSmartSelectEffort('agnes-3.0-flash', smartSelectLevel);
+                          return (
+                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1 border ${
+                              effort === 'max' ? 'bg-fuchsia-100 dark:bg-fuchsia-950/60 text-fuchsia-700 dark:text-fuchsia-300 border-fuchsia-200 dark:border-fuchsia-800' :
+                              effort === 'high' ? 'bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-800' :
+                              effort === 'medium' ? 'bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800' :
+                              'bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800'
+                            }`}>
+                              <Sliders size={10} /> Smart Select: {effort.toUpperCase()}
+                            </span>
+                          );
+                        })()}
+                        {isVisionActive && (
+                          <span className="text-[10px] font-bold bg-cyan-50 text-cyan-700 border border-cyan-200 px-2 py-0.5 rounded-full flex items-center gap-1">
+                            <Eye size={10} /> Vision Aktif
+                          </span>
+                        )}
                       </div>
                     </div>
-                    <h4 className="font-bold text-slate-700 text-sm md:text-base leading-snug">Bluefox Pro</h4>
-                    <span className="text-[10px] text-slate-500 font-bold tracking-wider uppercase mt-1">power by agnes-3.0-flash</span>
+                    <h4 className="font-bold text-slate-900 text-sm md:text-base leading-snug">Bluefox Pro</h4>
+                    <span className="text-[10px] text-blue-600 font-bold tracking-wider uppercase mt-1">power by agnes-3.0-flash</span>
                     <p className="text-xs text-slate-500 mt-2 leading-relaxed">
-                      Model dikunci sementara karena gangguan pada provider Neosantara. Gunakan Bluefox Standard (agnes-2.5-flash) untuk Vision & chat default.
+                      Model tingkat lanjut dengan kemampuan Vision (gambar & frame video) serta penalaran kompleks hingga level Max.
                     </p>
                   </button>
 
-                  {/* Bluefox Standard (agnes-2.5-flash) Choice - DEFAULT & VISION */}
+                  {/* Bluefox Standard (agnes-2.5-flash) Choice */}
                   <button 
                     onClick={() => handleSelectModel('agnes-2.5-flash')}
-                    className={`flex flex-col text-left p-4 md:p-5 rounded-2xl border transition-all relative cursor-pointer ${
-                      selectedModel === 'agnes-2.5-flash'
-                        ? 'bg-blue-50/70 border-2 border-blue-600 shadow-sm' 
-                        : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50'
+                    className={`flex flex-col text-left p-4 md:p-5 rounded-2xl border transition-all relative ${
+                      isVisionActive
+                        ? 'opacity-60 bg-slate-50 border-slate-200 cursor-not-allowed'
+                        : selectedModel === 'agnes-2.5-flash'
+                          ? 'bg-blue-50/70 border-2 border-blue-600 shadow-sm cursor-pointer' 
+                          : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50 cursor-pointer'
                     }`}
                   >
                     <div className="flex items-center justify-between mb-3.5 md:mb-4">
@@ -4630,8 +4777,8 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                           );
                         })()}
                         {isVisionActive && (
-                          <span className="text-[10px] font-bold bg-cyan-50 text-cyan-700 border border-cyan-200 px-2 py-0.5 rounded-full flex items-center gap-1">
-                            <Eye size={10} /> Vision Aktif
+                          <span className="text-[10px] text-slate-400 font-medium flex items-center gap-1">
+                            <Lock size={11} /> Terkunci
                           </span>
                         )}
                       </div>
@@ -4639,7 +4786,7 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                     <h4 className="font-bold text-slate-900 text-sm md:text-base leading-snug">Bluefox Standard</h4>
                     <span className="text-[10px] text-blue-600 font-bold tracking-wider uppercase mt-1">power by agnes-2.5-flash (Default)</span>
                     <p className="text-xs text-slate-500 mt-2 leading-relaxed">
-                      Model default utama dengan kemampuan Vision dan pemrosesan stabil untuk percakapan harian maupun tugas kompleks.
+                      Model default seimbang dan stabil untuk percakapan harian, penulisan kode, serta tugas umum.
                     </p>
                   </button>
 
@@ -4736,14 +4883,14 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                         </div>
                         <div>
                           <h4 className="font-bold text-slate-900 text-sm md:text-base flex items-center gap-2">
-                            Aktifkan Vision (Bluefox Standard)
+                            Aktifkan Vision (Bluefox Pro)
                             {isVisionActive && (
                               <span className="text-[11px] font-semibold bg-cyan-100 text-cyan-800 border border-cyan-300 px-2 py-0.5 rounded-full">
                                 Sedang Digunakan
                               </span>
                             )}
                           </h4>
-                          <span className="text-[10px] text-cyan-600 font-mono font-medium">model: agnes-2.5-flash (tanpa fallback)</span>
+                          <span className="text-[10px] text-cyan-600 font-mono font-medium">model: agnes-3.0-flash (tanpa fallback)</span>
                         </div>
                       </div>
                       {isVisionActive && (
@@ -4753,7 +4900,7 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                       )}
                     </div>
                     <p className="text-xs text-slate-600 leading-relaxed pl-12">
-                      Mengaktifkan kemampuan analisis visual. Sistem akan otomatis memanggil dan mengunci model ke <strong className="text-cyan-700">Bluefox Standard (agnes-2.5-flash)</strong> dengan format multimodal Vision resmi Agnes 2.5 Flash.
+                      Mengaktifkan kemampuan analisis visual. Sistem akan otomatis memanggil dan mengunci model ke <strong className="text-cyan-700">Bluefox Pro (agnes-3.0-flash)</strong> dengan format multimodal Vision resmi Agnes 3.0 Flash.
                     </p>
                   </button>
 
@@ -4896,11 +5043,10 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                           </button>
                           <button
                             type="button"
-                            disabled
-                            className="text-xs font-semibold px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-400 cursor-not-allowed inline-flex items-center gap-1.5"
+                            onClick={() => handleSelectModel('agnes-3.0-flash')}
+                            className="text-xs font-semibold px-3 py-1.5 rounded-xl bg-purple-600 text-white hover:bg-purple-700 transition-all cursor-pointer shadow-xs"
                           >
-                            <Lock size={12} />
-                            Bluefox Pro (Agnes 3.0 - Terkunci)
+                            Beralih ke Bluefox Pro (Agnes 3.0: Low, Medium, High, Max)
                           </button>
                         </div>
                       </div>
@@ -5479,6 +5625,17 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
       )}
     </div>
       )}
+
+      <SessionExpiredModal
+        isOpen={sessionLostModal.isOpen}
+        reason={sessionLostModal.reason}
+        onRelogin={() => redirectToSSO()}
+        onBackToLanding={() => {
+          setSessionLostModal({ isOpen: false, reason: 'session_lost' });
+          setUser(null);
+          setAppState('landing');
+        }}
+      />
     </>
   );
 }
