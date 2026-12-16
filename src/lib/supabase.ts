@@ -31,28 +31,51 @@ const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * Pertukaran tiket SSO dengan Supabase Auth Edge Function
  */
 export const exchangeSsoTicket = async (ticketId: string) => {
-  // Memberi jeda ke Supabase DB untuk memastikan tiket dari 'account' sudah ter-commit
-  await delay(2000);
-
   const edgeFunctionUrl = `${supabaseUrl.replace(/\/$/, '')}/functions/v1/exchange-sso-ticket`;
 
-  const response = await fetch(edgeFunctionUrl, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'apikey': supabaseKey,
-      'Authorization': `Bearer ${supabaseKey}`,
-    },
-    body: JSON.stringify({ ticket: ticketId }),
-  });
+  const attemptExchange = async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12000);
+    try {
+      const response = await fetch(edgeFunctionUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'apikey': supabaseKey,
+          'Authorization': `Bearer ${supabaseKey}`,
+        },
+        body: JSON.stringify({ ticket: ticketId }),
+        signal: controller.signal,
+      });
 
-  const edgeData = await response.json();
+      const edgeData = await response.json().catch(() => ({}));
+      return { response, edgeData };
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  let { response, edgeData } = await attemptExchange();
+
+  // Retry 1x jika DB Supabase masih melakukan propagasi tiket sesaat setelah redirect
+  if (!response.ok && (response.status === 404 || response.status >= 500)) {
+    await delay(900);
+    ({ response, edgeData } = await attemptExchange());
+  }
 
   if (!response.ok || edgeData?.error) {
     throw new Error(edgeData?.error || edgeData?.message || 'Tiket SSO tidak valid atau sudah digunakan');
   }
 
-  if (!edgeData?.token_hash && !edgeData?.session && !edgeData?.user) {
+  // Normalisasi jika Edge Function mengembalikan access_token di root objek
+  if (!edgeData?.session && edgeData?.access_token) {
+    edgeData.session = {
+      access_token: edgeData.access_token,
+      refresh_token: edgeData.refresh_token || '',
+    };
+  }
+
+  if (!edgeData?.token_hash && !edgeData?.session && !edgeData?.user && !edgeData?.access_token) {
     throw new Error('Respon tiket SSO tidak mengandung token_hash atau session.');
   }
 

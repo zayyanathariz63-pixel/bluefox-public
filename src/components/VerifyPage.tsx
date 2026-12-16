@@ -49,15 +49,19 @@ export function VerifyPage() {
       }
 
       try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 10000);
         const res = await fetch(
           `https://jjlanjshpyklqayjzxyy.supabase.co/functions/v1/swift-endpoint?device_id=${deviceId}`,
           {
             headers: {
               'apikey': supabaseKey,
               'Authorization': `Bearer ${supabaseKey}`
-            }
+            },
+            signal: controller.signal,
           }
         );
+        clearTimeout(timer);
 
         const data = await res.json();
 
@@ -82,13 +86,21 @@ export function VerifyPage() {
 
   // Fungsi saat user mengeklik salah satu akun yang tampil
   const handleSelectAccount = async (acc: any) => {
+    setErrorMessage(null);
     try {
-      const { error } = await supabase.auth.setSession({
-        access_token: acc.access_token,
-        refresh_token: acc.refresh_token || '',
+      const refreshToken = acc.refresh_token || acc.refreshToken || '';
+      const accessToken = acc.access_token || acc.accessToken || '';
+      if (!accessToken) {
+        handleRedirectToAccount();
+        return;
+      }
+
+      const { data, error } = await supabase.auth.setSession({
+        access_token: accessToken,
+        refresh_token: refreshToken || accessToken,
       });
 
-      if (!error) {
+      if (!error && data?.user) {
         if (acc.name || acc.email) {
           try {
             localStorage.setItem('tmpa_selected_account', JSON.stringify(acc));
@@ -97,17 +109,15 @@ export function VerifyPage() {
         const currentOrigin = typeof window !== 'undefined' ? window.location.origin : 'https://bluefox.tmpa.my.id';
         window.location.href = `${currentOrigin}/`;
       } else {
-        setErrorMessage(
-          isId 
-            ? 'Gagal mengaktifkan sesi: ' + error.message 
-            : 'Failed to activate session: ' + error.message
-        );
+        // Token akun tersimpan sudah kedaluwarsa -> arahkan login ulang ke account.tmpa.my.id
+        console.warn('Token akun tersimpan tidak lagi aktif, mengarahkan login ulang...', error?.message);
+        handleRedirectToAccount();
       }
     } catch (err: any) {
       setErrorMessage(
         isId 
-          ? 'Gagal mengaktifkan sesi: ' + (err?.message || String(err))
-          : 'Failed to activate session: ' + (err?.message || String(err))
+          ? 'Gagal mengaktifkan sesi. Silakan login kembali ke TMPA.'
+          : 'Failed to activate session. Please log back in to TMPA.'
       );
     }
   };

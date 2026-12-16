@@ -106,14 +106,21 @@ import {
 } from './lib/imageGenerator';
 import { isScriptCreationIntent } from './lib/scriptGate';
 
-// Fungsi pembaca cookie domain bersama (.tmpa.my.id)
+// Fungsi pembaca cookie domain bersama (.tmpa.my.id) secara aman per-cookie
 function getSharedTmpaSession() {
+  if (typeof document === 'undefined' || !document.cookie) return "";
   const name = "tmpa_session=";
-  const decodedCookie = decodeURIComponent(document.cookie);
-  const ca = decodedCookie.split(';');
-  for(let i = 0; i < ca.length; i++) {
-    let c = ca[i].trim();
-    if (c.indexOf(name) === 0) return c.substring(name.length, c.length);
+  const ca = document.cookie.split(';');
+  for (let i = 0; i < ca.length; i++) {
+    const c = ca[i].trim();
+    if (c.indexOf(name) === 0) {
+      const rawVal = c.substring(name.length);
+      try {
+        return decodeURIComponent(rawVal);
+      } catch {
+        return rawVal;
+      }
+    }
   }
   return "";
 }
@@ -121,6 +128,41 @@ function getSharedTmpaSession() {
 // Fungsi untuk mengambil token dari cookie tmpa_session
 function getTmpaSession() {
   return getSharedTmpaSession();
+}
+
+// Deduplikasi pertukaran tiket SSO lintas StrictMode / re-mount agar tidak terjadi race condition
+const inFlightSsoTickets = new Map<string, Promise<{ activeUser: any; edgeData: any }>>();
+const completedSsoTickets = new Map<string, { activeUser: any; edgeData: any }>();
+
+function isJwtExpired(token?: string | null): boolean {
+  if (!token || typeof token !== 'string') return true;
+  const parts = token.split('.');
+  if (parts.length !== 3) return false; // Non-JWT token: biarkan server memvalidasi
+  try {
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+    const payload = JSON.parse(atob(padded));
+    if (typeof payload?.exp === 'number') {
+      return payload.exp * 1000 <= Date.now() + 5000;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+async function withAuthTimeout<T>(promise: PromiseLike<T>, ms: number, fallback: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      Promise.resolve(promise),
+      new Promise<T>((resolve) => {
+        timer = setTimeout(() => resolve(fallback), ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 export const TMPA_RELOGIN_URL =
@@ -663,6 +705,10 @@ export default function App() {
         window.location.hash.includes('share-') ||
         window.location.search.includes('share=') ||
         window.location.pathname.startsWith('/verify') || 
+        window.location.pathname.startsWith('/ticket') ||
+        window.location.search.includes('ticket=') ||
+        window.location.search.includes('access_token=') ||
+        window.location.hash.includes('access_token=') ||
         window.location.pathname.startsWith('/integrations');
       if (hasExistingSession || isSpecialRoute) return false;
     }
@@ -1140,17 +1186,104 @@ export default function App() {
       setCustomInstruction(savedInstruction);
     }
 
+    let isCancelled = false;
+
+    const syncUserProfileInBackground = (activeUser: any) => {
+      if (!activeUser?.id) return;
+      (async () => {
+        try {
+          const userEmail = activeUser.email || '';
+          const userName = activeUser.user_metadata?.full_name || activeUser.name || activeUser.email?.split('@')[0] || 'TMPA User';
+          const userId = activeUser.id;
+          await withAuthTimeout(
+            supabase
+              .from('users')
+              .upsert(
+                [{ email: userEmail, nama: userName, user_id: userId, id: userId }],
+                { onConflict: 'email' }
+              ),
+            4000,
+            null as any
+          );
+        } catch (uErr) {
+          console.warn("Gagal upsert user:", uErr);
+        }
+
+        try {
+          const profilRes: any = await withAuthTimeout(
+            supabase
+              .from('users')
+              .select('plan')
+              .eq('id', activeUser.id)
+              .single(),
+            4000,
+            null as any
+          );
+          if (!isCancelled && profilRes?.data?.plan) {
+            setUserTier(String(profilRes.data.plan).toUpperCase());
+          } else if (!isCancelled) {
+            setUserTier("FREE (DEFAULT)");
+          }
+        } catch {
+          if (!isCancelled) setUserTier("FREE (DEFAULT)");
+        }
+      })();
+    };
+
+    const hydrateAuthenticatedUser = async (activeUser: any, tokens?: { access_token?: string; refresh_token?: string }) => {
+      if (isCancelled || !activeUser) return;
+      hadActiveSessionRef.current = true;
+      setSessionLostModal({ isOpen: false, reason: 'session_lost' });
+      setAuthError(null);
+      setUser(activeUser);
+      setAppState('chat');
+
+      try {
+        localStorage.setItem('tmpa_user_profile', JSON.stringify({
+          id: activeUser.id,
+          email: activeUser.email,
+          user_metadata: activeUser.user_metadata,
+          name: activeUser.user_metadata?.full_name || activeUser.name || activeUser.email?.split('@')[0]
+        }));
+      } catch {}
+
+      try {
+        let resolvedTokens = tokens;
+        if (!resolvedTokens?.access_token) {
+          const { data: currentSessData } = await withAuthTimeout(
+            supabase.auth.getSession(),
+            2500,
+            { data: { session: null }, error: null } as any
+          );
+          if (currentSessData?.session) {
+            resolvedTokens = {
+              access_token: currentSessData.session.access_token,
+              refresh_token: currentSessData.session.refresh_token,
+            };
+          }
+        }
+        registerAccountDeviceSession(activeUser, resolvedTokens, userTier);
+      } catch {}
+
+      syncUserProfileInBackground(activeUser);
+      syncSessionsFromSupabase({ isInitialMount: true });
+    };
+
     async function checkAuthAndCallback() {
       try {
         setAuthChecking(true);
         const urlParams = new URLSearchParams(window.location.search);
+        const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
         const currentPath = window.location.pathname;
+        const cleanRootUrl = window.location.origin + '/';
 
         // 0. CEK RUTE /verify (VerifyPage)
         if (currentPath.startsWith('/verify') || urlParams.get('page') === 'verify' || urlParams.get('view') === 'verify') {
-          setAppState('verify');
-          setAuthChecking(false);
-          setShowSplash(false);
+          if (!isCancelled) {
+            setAppState('verify');
+            setAuthChecking(false);
+            setShowSplash(false);
+          }
           return;
         }
 
@@ -1161,241 +1294,220 @@ export default function App() {
           urlParams.get('page') === 'integrations' || 
           urlParams.get('view') === 'integrations'
         ) {
-          setAppState('integrations');
-          setAuthChecking(false);
-          setShowSplash(false);
+          if (!isCancelled) {
+            setAppState('integrations');
+            setAuthChecking(false);
+            setShowSplash(false);
+          }
           return;
         }
 
-        // 1. TANGKAP PARAMETER TIKET SSO (?ticket=... ATAU PATH /ticket)
-        const ticketParam = urlParams.get('ticket');
-        const isTicketPath = currentPath.startsWith('/ticket') || urlParams.has('ticket');
+        // 1. TANGKAP PARAMETER TIKET SSO (?ticket=... ATAU #ticket=... ATAU PATH /ticket)
+        const ticketParam = (urlParams.get('ticket') || hashParams.get('ticket') || '').trim();
+        const tokenHashParam = (urlParams.get('token_hash') || hashParams.get('token_hash') || '').trim();
+        const isTicketPath = currentPath.startsWith('/ticket') || urlParams.has('ticket') || hashParams.has('ticket');
 
-        if (isTicketPath) {
-          if (!ticketParam) {
-            // Jika tidak ada tiket (misal membuka /ticket secara manual), lemparkan ke Hub SSO
-            redirectToSSO();
-            return;
-          }
-
-          // 🔒 2. CEK PENGUNCI: Gunakan sessionStorage & useRef agar tidak dieksekusi 2x
-          const ticketLockKey = `sso_lock_${ticketParam}`;
-          if (isExchangingRef.current || sessionStorage.getItem(ticketLockKey)) {
-            console.log("🔒 [Bluefox SSO] Tiket sedang/sudah diproses, mencegah eksekusi ganda:", ticketParam);
-            return;
-          }
-
-          // Tandai bahwa proses penukaran sedang berjalan
-          isExchangingRef.current = true;
-          sessionStorage.setItem(ticketLockKey, 'processing');
-
-          // Hapus parameter ticket & path /ticket dari URL browser agar tidak dipanggil ulang saat refresh
-          const cleanUrl = window.location.origin + '/';
-          window.history.replaceState({}, document.title, cleanUrl);
-
-          // Ada tiket -> Tukarkan via Edge Function exchange-sso-ticket
+        if (ticketParam) {
           setIsSyncingSSO(true);
-          setSyncStatus(lang === 'id' ? 'Memverifikasi Sesi... Mohon tunggu sebentar, sedang menyambungkan akun Anda.' : 'Verifying Session... Please wait a moment, connecting your account.');
-          console.log("[Bluefox Chat] Tiket SSO terdeteksi, memproses autentikasi...");
+          setSyncStatus(lang === 'id' ? 'Memverifikasi sesi Anda...' : 'Verifying your session...');
 
           try {
-            const edgeData = await exchangeSsoTicket(ticketParam);
+            let result = completedSsoTickets.get(ticketParam);
 
-            setSyncStatus('Menyiapkan sesi aplikasi...');
+            if (!result) {
+              let exchangePromise = inFlightSsoTickets.get(ticketParam);
+              if (!exchangePromise) {
+                exchangePromise = (async () => {
+                  const edgeData = await exchangeSsoTicket(ticketParam);
 
-            let activeUser = null;
+                  let activeUser: any = null;
+                  let sessionTokens: { access_token?: string; refresh_token?: string } | undefined;
 
-            // Jika Edge Function mengembalikan token_hash
-            if (edgeData?.token_hash) {
-              const { data: authData, error: verifyError } = await supabase.auth.verifyOtp({
-                token_hash: edgeData.token_hash,
-                type: 'magiclink',
-              });
+                  // 1a. Jika Edge Function mengembalikan token_hash
+                  if (edgeData?.token_hash) {
+                    const preferredType = (edgeData.type as any) || 'magiclink';
+                    let { data: authData, error: verifyError } = await supabase.auth.verifyOtp({
+                      token_hash: edgeData.token_hash,
+                      type: preferredType,
+                    });
 
-              if (verifyError) {
-                console.error(`[Auth Error] Gagal memverifikasi sesi: ${verifyError.message}`);
-                throw verifyError;
+                    if (verifyError && preferredType !== 'email') {
+                      const retryOtp = await supabase.auth.verifyOtp({
+                        token_hash: edgeData.token_hash,
+                        type: 'email',
+                      });
+                      if (!retryOtp.error && retryOtp.data?.user) {
+                        authData = retryOtp.data;
+                        verifyError = null;
+                      }
+                    }
+
+                    if (!verifyError && authData?.user) {
+                      activeUser = authData.user;
+                      if (authData.session) {
+                        sessionTokens = {
+                          access_token: authData.session.access_token,
+                          refresh_token: authData.session.refresh_token,
+                        };
+                      }
+                    } else if (!edgeData?.session) {
+                      throw verifyError || new Error('Gagal memverifikasi token_hash SSO.');
+                    }
+                  }
+
+                  // 1b. Jika Edge Function mengembalikan session (atau token_hash fallback ke session)
+                  if (!activeUser && edgeData?.session?.access_token) {
+                    const accTok = String(edgeData.session.access_token).trim();
+                    const refTok = String(edgeData.session.refresh_token || '').trim();
+                    if (refTok) {
+                      const { data: sessionData, error: sessionErr } = await supabase.auth.setSession({
+                        access_token: accTok,
+                        refresh_token: refTok,
+                      });
+                      if (!sessionErr && sessionData?.user) {
+                        activeUser = sessionData.user;
+                        sessionTokens = { access_token: accTok, refresh_token: refTok };
+                      }
+                    }
+                    if (!activeUser) {
+                      const { data: userData } = await supabase.auth.getUser(accTok);
+                      if (userData?.user) {
+                        activeUser = userData.user;
+                        sessionTokens = { access_token: accTok, refresh_token: refTok };
+                      }
+                    }
+                  }
+
+                  // 1c. Simpan profil pengguna lokal jika ada
+                  if (edgeData?.user_profile) {
+                    try {
+                      localStorage.setItem('tmpa_user_profile', JSON.stringify(edgeData.user_profile));
+                    } catch {}
+                  }
+
+                  // 1d. Fallback: cek session aktif atau payload user
+                  if (!activeUser) {
+                    const { data: { user: fetchedUser } } = await supabase.auth.getUser();
+                    activeUser = fetchedUser || edgeData?.user || edgeData?.user_profile || null;
+                  }
+
+                  if (!activeUser) {
+                    throw new Error('Gagal memperoleh data user dari tiket SSO.');
+                  }
+
+                  const resolved = { activeUser, edgeData, sessionTokens };
+                  completedSsoTickets.set(ticketParam, resolved);
+                  return resolved;
+                })().finally(() => {
+                  inFlightSsoTickets.delete(ticketParam);
+                });
+
+                inFlightSsoTickets.set(ticketParam, exchangePromise);
               }
 
-              console.log("🎉 [Bluefox Chat] Berhasil Login sebagai:", authData.user?.email);
-              activeUser = authData.user;
-            } 
-            // Jika Edge Function mengembalikan session langsung
-            else if (edgeData?.session) {
-              const { data: sessionData, error: sessionErr } = await supabase.auth.setSession({
-                access_token: edgeData.session.access_token,
-                refresh_token: edgeData.session.refresh_token,
-              });
-
-              if (sessionErr) {
-                console.error(`[Auth Error] Gagal memasang sesi: ${sessionErr.message}`);
-                throw sessionErr;
-              }
-
-              activeUser = sessionData?.user;
+              result = await exchangePromise;
             }
 
-            // Simpan profil pengguna lokal jika ada
-            if (edgeData?.user_profile) {
-              localStorage.setItem('tmpa_user_profile', JSON.stringify(edgeData.user_profile));
-            }
+            if (isCancelled) return;
 
-            // Jika belum terambil, coba ambil dari current session atau payload user dari Edge Function
-            if (!activeUser) {
-              const { data: { user: fetchedUser } } = await supabase.auth.getUser();
-              activeUser = fetchedUser || edgeData?.user || edgeData?.user_profile || null;
-            }
-
-            if (activeUser) {
-              hadActiveSessionRef.current = true;
-              setSessionLostModal({ isOpen: false, reason: 'session_lost' });
-              setUser(activeUser);
-              try {
-                localStorage.setItem('tmpa_user_profile', JSON.stringify({
-                  id: activeUser.id,
-                  email: activeUser.email,
-                  user_metadata: activeUser.user_metadata,
-                  name: activeUser.user_metadata?.full_name || activeUser.name || activeUser.email?.split('@')[0]
-                }));
-              } catch {}
-
-              // Buat 1 ID unik untuk user itu yang disimpan di local bernama "tmpa_device_id"
-              // dan simpan akun ke daftar akun lokal
-              const { data: currentSessData } = await supabase.auth.getSession();
-              registerAccountDeviceSession(
-                activeUser,
-                {
-                  access_token: edgeData?.session?.access_token || currentSessData?.session?.access_token,
-                  refresh_token: edgeData?.session?.refresh_token || currentSessData?.session?.refresh_token
-                },
-                userTier
-              );
-              try {
-                const userEmail = activeUser.email || '';
-                const userName = activeUser.user_metadata?.full_name || activeUser.email?.split('@')[0] || 'TMPA User';
-                const userId = activeUser.id;
-                await supabase
-                  .from('users')
-                  .upsert(
-                    [{ email: userEmail, nama: userName, user_id: userId, id: userId }],
-                    { onConflict: 'email' }
-                  );
-              } catch (uErr) {
-                console.warn("Gagal upsert user via ticket:", uErr);
-              }
-
-              // Ambil plan
-              try {
-                const { data: profil } = await supabase
-                  .from('users')
-                  .select('plan')
-                  .eq('id', activeUser.id)
-                  .single();
-
-                if (profil && profil.plan) {
-                  setUserTier(profil.plan.toUpperCase());
-                } else {
-                  setUserTier("FREE (DEFAULT)");
-                }
-              } catch (e) {
-                setUserTier("FREE (DEFAULT)");
-              }
-
-              setSyncStatus('Selesai! Membuka ruang chat...');
-              setAppState('chat');
-
-              // Bersihkan URL dari parameter ?ticket=... agar tampil bersih di browser
-              window.history.replaceState({}, document.title, cleanUrl);
+            if (result?.activeUser) {
+              setSyncStatus(lang === 'id' ? 'Selesai! Membuka ruang chat...' : 'Done! Opening chat...');
+              window.history.replaceState({}, document.title, cleanRootUrl);
+              await hydrateAuthenticatedUser(result.activeUser, (result as any).sessionTokens);
               return;
-            } else {
-              throw new Error("Gagal memperoleh data user dari tiket SSO.");
             }
           } catch (ticketErr: any) {
+            if (isCancelled) return;
             console.error("Gagal melakukan exchange tiket SSO di Bluefox:", ticketErr);
-            sessionStorage.removeItem(ticketLockKey);
-            isExchangingRef.current = false;
-            setErrorState(
-              isUserAdmin()
-                ? `[Bluefox Login / Supabase] ${ticketErr.message || 'Tiket SSO tidak valid'}`
-                : 'Verifikasi login belum berhasil. Silakan login kembali ke TMPA.'
-            );
+            window.history.replaceState({}, document.title, cleanRootUrl);
+            const friendlyErr = isUserAdmin()
+              ? `[Bluefox Login / Supabase] ${ticketErr?.message || 'Tiket SSO tidak valid'}`
+              : (lang === 'id'
+                  ? 'Verifikasi login belum berhasil atau tiket sudah kedaluwarsa. Silakan login kembali ke TMPA.'
+                  : 'Login verification failed or ticket expired. Please log back in to TMPA.');
+            setErrorState(friendlyErr);
+            setAuthError(friendlyErr);
+            setUser(null);
             setAppState('landing');
             return;
           } finally {
-            setIsSyncingSSO(false);
+            if (!isCancelled) {
+              setIsSyncingSSO(false);
+            }
           }
         }
 
-        // 2. Tangkap token dari URL lama (access_token & refresh_token jika ada)
-        let accessToken = urlParams.get('access_token');
-        let refreshToken = urlParams.get('refresh_token');
-
-        if (!accessToken || !refreshToken) {
-          const hashParams = new URLSearchParams(window.location.hash.substring(1));
-          accessToken = accessToken || hashParams.get('access_token');
-          refreshToken = refreshToken || hashParams.get('refresh_token');
+        // 1b. Tangkap token_hash langsung jika ada di URL
+        if (tokenHashParam) {
+          setIsSyncingSSO(true);
+          setSyncStatus(lang === 'id' ? 'Memverifikasi sesi Anda...' : 'Verifying your session...');
+          try {
+            const { data: authData, error: verifyErr } = await supabase.auth.verifyOtp({
+              token_hash: tokenHashParam,
+              type: (urlParams.get('type') as any) || 'magiclink',
+            });
+            if (!verifyErr && authData?.user && !isCancelled) {
+              window.history.replaceState({}, document.title, cleanRootUrl);
+              await hydrateAuthenticatedUser(authData.user, authData.session ? {
+                access_token: authData.session.access_token,
+                refresh_token: authData.session.refresh_token,
+              } : undefined);
+              return;
+            }
+          } catch (e) {
+            console.warn("Gagal verifikasi token_hash URL:", e);
+          } finally {
+            if (!isCancelled) setIsSyncingSSO(false);
+          }
         }
 
-        if (accessToken && refreshToken) {
+        // 2. Tangkap token dari URL (access_token & refresh_token jika ada di query atau hash)
+        const accessToken = urlParams.get('access_token') || hashParams.get('access_token');
+        const refreshToken = urlParams.get('refresh_token') || hashParams.get('refresh_token');
+
+        if (accessToken) {
           setIsSyncingSSO(true);
-          setSyncStatus('Menyinkronkan Sesi Menggunakan Supabase...');
+          setSyncStatus(lang === 'id' ? 'Menyinkronkan sesi Anda...' : 'Syncing your session...');
           
           try {
-            const { data, error: sessionError } = await supabase.auth.setSession({
-              access_token: accessToken.trim(),
-              refresh_token: refreshToken.trim()
-            });
+            let activeUser: any = null;
+            const accTok = accessToken.trim();
+            const refTok = (refreshToken || '').trim();
 
-            if (!sessionError && data && data.user) {
-              const activeUser = data.user;
-              setUser(activeUser);
-              
-              setSyncStatus('Menyinkronkan profil pengguna ke database...');
-              const userEmail = activeUser.email || '';
-              const userName = activeUser.user_metadata?.full_name || activeUser.email?.split('@')[0] || 'TMPA User';
-              const userId = activeUser.id;
-
-              try {
-                await supabase
-                  .from('users')
-                  .upsert(
-                    [{ email: userEmail, nama: userName, user_id: userId, id: userId }], 
-                    { onConflict: 'email' }
-                  );
-              } catch (upsertErr) {
-                console.warn("Gagal melakukan upsert user saat SSO:", upsertErr);
+            if (refTok) {
+              const { data, error: sessionError } = await withAuthTimeout(
+                supabase.auth.setSession({
+                  access_token: accTok,
+                  refresh_token: refTok,
+                }),
+                5000,
+                { data: { user: null }, error: null } as any
+              );
+              if (!sessionError && data?.user) {
+                activeUser = data.user;
               }
+            }
 
-              try {
-                const { data: profil } = await supabase
-                  .from('users')
-                  .select('plan')
-                  .eq('id', activeUser.id)
-                  .single();
+            if (!activeUser && !isJwtExpired(accTok)) {
+              const { data: userData } = await withAuthTimeout(
+                supabase.auth.getUser(accTok),
+                4000,
+                { data: { user: null }, error: null } as any
+              );
+              if (userData?.user) activeUser = userData.user;
+            }
 
-                if (profil && profil.plan) {
-                  setUserTier(profil.plan.toUpperCase());
-                } else {
-                  setUserTier("FREE (DEFAULT)");
-                }
-              } catch (err) {
-                setUserTier("FREE (DEFAULT)");
-              }
+            if (isCancelled) return;
 
-              setSyncStatus('Sinkronisasi berhasil! Membuka ruang chat...');
-              setAppState('chat');
-
-              const cleanUrl = window.location.origin + '/';
-              window.history.replaceState({}, document.title, cleanUrl);
+            if (activeUser) {
+              window.history.replaceState({}, document.title, cleanRootUrl);
+              await hydrateAuthenticatedUser(activeUser, { access_token: accTok, refresh_token: refTok });
               return;
-            } else {
-              setAppState('landing');
             }
           } catch (e: any) {
-            console.error("Gagal menukarkan token dengan Supabase:", e);
-            setAppState('landing');
+            console.error("Gagal menukarkan token URL dengan Supabase:", e);
           } finally {
-            setIsSyncingSSO(false);
+            if (!isCancelled) setIsSyncingSSO(false);
           }
         }
 
@@ -1404,136 +1516,191 @@ export default function App() {
         if (clientCookieToken) {
           try {
             let parsedAccessToken = clientCookieToken;
-            let parsedRefreshToken = clientCookieToken;
+            let parsedRefreshToken = '';
             
             if (clientCookieToken.trim().startsWith('{')) {
               try {
                 const cookieObj = JSON.parse(clientCookieToken);
-                parsedAccessToken = cookieObj.access_token || cookieObj.accessToken || clientCookieToken;
-                parsedRefreshToken = cookieObj.refresh_token || cookieObj.refreshToken || parsedAccessToken;
+                parsedAccessToken = cookieObj.access_token || cookieObj.accessToken || '';
+                parsedRefreshToken = cookieObj.refresh_token || cookieObj.refreshToken || '';
               } catch (e) {
                 console.warn("Gagal parse JSON dari cookie tmpa_session:", e);
+                parsedAccessToken = '';
               }
             }
-            
-            const { data: sessData, error: sessErr } = await supabase.auth.setSession({
-              access_token: parsedAccessToken.trim(),
-              refresh_token: parsedRefreshToken.trim()
-            });
-            
-            if (!sessErr && sessData && sessData.user) {
-              const activeUser = sessData.user;
-              setUser(activeUser);
-              
-              const userEmail = activeUser.email || '';
-              const userName = activeUser.user_metadata?.full_name || activeUser.email?.split('@')[0] || 'TMPA User';
-              const userId = activeUser.id;
 
-              try {
-                await supabase
-                  .from('users')
-                  .upsert(
-                    [{ email: userEmail, nama: userName, user_id: userId, id: userId }], 
-                    { onConflict: 'email' }
-                  );
-              } catch (upsertErr) {
-                console.warn("Gagal upsert cookie user:", upsertErr);
-              }
+            const cleanAccess = parsedAccessToken.trim();
+            const cleanRefresh = parsedRefreshToken.trim();
+            const canTryCookie = Boolean(cleanAccess) && (!isJwtExpired(cleanAccess) || Boolean(cleanRefresh));
 
-              try {
-                const { data: profil } = await supabase
-                  .from('users')
-                  .select('plan')
-                  .eq('id', activeUser.id)
-                  .single();
-
-                if (profil && profil.plan) {
-                  setUserTier(profil.plan.toUpperCase());
-                } else {
-                  setUserTier("FREE (DEFAULT)");
+            if (canTryCookie) {
+              let cookieUser: any = null;
+              if (cleanRefresh) {
+                const { data: sessData, error: sessErr } = await withAuthTimeout(
+                  supabase.auth.setSession({
+                    access_token: cleanAccess,
+                    refresh_token: cleanRefresh,
+                  }),
+                  4500,
+                  { data: { user: null }, error: null } as any
+                );
+                if (!sessErr && sessData?.user) {
+                  cookieUser = sessData.user;
                 }
-              } catch (err) {
-                setUserTier("FREE (DEFAULT)");
+              } else if (!isJwtExpired(cleanAccess)) {
+                const { data: userData } = await withAuthTimeout(
+                  supabase.auth.getUser(cleanAccess),
+                  4000,
+                  { data: { user: null }, error: null } as any
+                );
+                if (userData?.user) cookieUser = userData.user;
               }
-              
-              setAppState('chat');
-              return;
+
+              if (isCancelled) return;
+              if (cookieUser) {
+                if (isTicketPath) {
+                  window.history.replaceState({}, document.title, cleanRootUrl);
+                }
+                await hydrateAuthenticatedUser(cookieUser, { access_token: cleanAccess, refresh_token: cleanRefresh });
+                return;
+              }
             }
           } catch (sessErr: any) {
             console.error("Gagal inisialisasi sesi via cookie tmpa_session:", sessErr);
           }
         }
 
-        // 4. Coba cari sesi lokal Supabase (dan refresh jika mendekati kedaluwarsa)
+        // 4. Coba cari sesi lokal Supabase (cepat, tanpa blocking lama)
         try {
-          const { data: { session }, error } = await supabase.auth.getSession();
-          if (!error && session && session.user) {
-            hadActiveSessionRef.current = true;
-            setSessionLostModal({ isOpen: false, reason: 'session_lost' });
-            setUser(session.user);
-            setAppState('chat');
-            return;
-          }
-          // Coba refreshSession atau pulihkan dari akun tersimpan jika ada token
-          const { data: refreshed } = await supabase.auth.refreshSession();
-          if (refreshed?.session?.user) {
-            hadActiveSessionRef.current = true;
-            setSessionLostModal({ isOpen: false, reason: 'session_lost' });
-            setUser(refreshed.session.user);
-            setAppState('chat');
-            return;
+          const { data: { session }, error } = await withAuthTimeout(
+            supabase.auth.getSession(),
+            4000,
+            { data: { session: null }, error: null } as any
+          );
+
+          if (isCancelled) return;
+
+          if (!error && session?.user) {
+            if (!isJwtExpired(session.access_token)) {
+              if (isTicketPath) {
+                window.history.replaceState({}, document.title, cleanRootUrl);
+              }
+              await hydrateAuthenticatedUser(session.user, {
+                access_token: session.access_token,
+                refresh_token: session.refresh_token,
+              });
+              return;
+            }
+            if (session.refresh_token) {
+              const { data: refreshed } = await withAuthTimeout(
+                supabase.auth.refreshSession(),
+                4500,
+                { data: { session: null }, error: null } as any
+              );
+              if (isCancelled) return;
+              if (refreshed?.session?.user) {
+                if (isTicketPath) {
+                  window.history.replaceState({}, document.title, cleanRootUrl);
+                }
+                await hydrateAuthenticatedUser(refreshed.session.user, {
+                  access_token: refreshed.session.access_token,
+                  refresh_token: refreshed.session.refresh_token,
+                });
+                return;
+              }
+            }
           }
         } catch (localSessErr) {
           console.warn("Gagal mendapatkan sesi lokal:", localSessErr);
         }
 
-        // 4b. Coba pulihkan sesi dari akun tersimpan (tmpa_selected_account / tmpa_saved_accounts) yang punya token aktif
+        // 4b. Pulihkan sesi dari akun tersimpan HANYA jika token masih valid atau punya refresh token terpisah (maks 2 kandidat)
         try {
           const selectedRaw = localStorage.getItem('tmpa_selected_account');
           const savedRaw = localStorage.getItem('tmpa_saved_accounts');
-          const candidates: Array<{ accessToken?: string; refreshToken?: string }> = [];
+          const seenTokens = new Set<string>();
+          const candidates: Array<{ accessToken: string; refreshToken: string }> = [];
+
+          const pushCandidate = (accToken?: string, refToken?: string) => {
+            if (!accToken || seenTokens.has(accToken)) return;
+            const cleanRef = (refToken || '').trim();
+            const hasDistinctRefresh = Boolean(cleanRef && cleanRef !== accToken);
+            if (isJwtExpired(accToken) && !hasDistinctRefresh) return;
+            seenTokens.add(accToken);
+            candidates.push({ accessToken: accToken, refreshToken: cleanRef });
+          };
+
           if (selectedRaw) {
             const parsedSel = JSON.parse(selectedRaw);
-            if (parsedSel?.access_token) {
-              candidates.push({
-                accessToken: parsedSel.access_token,
-                refreshToken: parsedSel.refresh_token || '',
-              });
-            }
+            pushCandidate(parsedSel?.access_token, parsedSel?.refresh_token);
           }
           if (savedRaw) {
             const parsedList = JSON.parse(savedRaw);
             if (Array.isArray(parsedList)) {
               for (const acc of parsedList) {
-                if (acc?.accessToken) {
-                  candidates.push({
-                    accessToken: acc.accessToken,
-                    refreshToken: acc.refreshToken || '',
-                  });
-                }
+                pushCandidate(acc?.accessToken, acc?.refreshToken);
+                if (candidates.length >= 2) break;
               }
             }
           }
-          for (const cand of candidates) {
-            if (!cand.accessToken) continue;
-            const { data: restoredData, error: restoreErr } = await supabase.auth.setSession({
-              access_token: cand.accessToken,
-              refresh_token: cand.refreshToken || cand.accessToken,
-            });
-            if (!restoreErr && restoredData?.user) {
-              hadActiveSessionRef.current = true;
-              setSessionLostModal({ isOpen: false, reason: 'session_lost' });
-              setUser(restoredData.user);
-              setAppState('chat');
-              return;
+
+          for (const cand of candidates.slice(0, 2)) {
+            if (isCancelled) return;
+            if (cand.refreshToken) {
+              const { data: restoredData, error: restoreErr } = await withAuthTimeout(
+                supabase.auth.setSession({
+                  access_token: cand.accessToken,
+                  refresh_token: cand.refreshToken,
+                }),
+                3500,
+                { data: { user: null }, error: null } as any
+              );
+              if (isCancelled) return;
+              if (!restoreErr && restoredData?.user) {
+                if (isTicketPath) {
+                  window.history.replaceState({}, document.title, cleanRootUrl);
+                }
+                await hydrateAuthenticatedUser(restoredData.user, {
+                  access_token: cand.accessToken,
+                  refresh_token: cand.refreshToken,
+                });
+                return;
+              }
+            } else if (!isJwtExpired(cand.accessToken)) {
+              const { data: userData } = await withAuthTimeout(
+                supabase.auth.getUser(cand.accessToken),
+                3500,
+                { data: { user: null }, error: null } as any
+              );
+              if (isCancelled) return;
+              if (userData?.user) {
+                if (isTicketPath) {
+                  window.history.replaceState({}, document.title, cleanRootUrl);
+                }
+                await hydrateAuthenticatedUser(userData.user, {
+                  access_token: cand.accessToken,
+                  refresh_token: cand.refreshToken,
+                });
+                return;
+              }
             }
           }
         } catch (restoreSavedErr) {
           console.warn("Gagal memulihkan sesi dari akun lokal:", restoreSavedErr);
         }
 
+        if (isCancelled) return;
+
+        // Jika berada di /ticket tanpa tiket & belum ada sesi aktif, bersihkan URL atau minta login TMPA
+        if (isTicketPath) {
+          window.history.replaceState({}, document.title, cleanRootUrl);
+          setUser(null);
+          setAppState('landing');
+          setSessionLostModal({ isOpen: true, reason: 'login_required' });
+          return;
+        }
+
         // 5. TIDAK ADA SESI: AKUN GUEST DIHAPUS.
-        // Jika sebelumnya pengguna memiliki jejak sesi lokal / akun tersimpan, tampilkan popup login kembali ke TMPA.
         const hasLocalSessions = localStorage.getItem('tmpa_chat_sessions');
         const lastSessionId = localStorage.getItem('tmpa_last_active_session_id');
         const savedProfile = localStorage.getItem('tmpa_user_profile');
@@ -1556,6 +1723,7 @@ export default function App() {
           console.log("Tidak ada sesi terdeteksi. Menampilkan Landing Page.");
         }
       } catch (err: any) {
+        if (isCancelled) return;
         console.error("Gagal verifikasi sesi utama:", err);
         const hasLocalSessions = localStorage.getItem('tmpa_chat_sessions');
         const lastSessionId = localStorage.getItem('tmpa_last_active_session_id');
@@ -1565,7 +1733,9 @@ export default function App() {
           setSessionLostModal({ isOpen: true, reason: 'session_lost' });
         }
       } finally {
-        setAuthChecking(false);
+        if (!isCancelled) {
+          setAuthChecking(false);
+        }
       }
     }
 
@@ -1573,12 +1743,16 @@ export default function App() {
 
     // Listener perubahan state auth (hanya bereaksi pada SIGNED_OUT nyata, bukan event transien)
     const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
+      if (isCancelled) return;
       console.log("🔔 Auth Event terjadi:", event);
       if (session?.user) {
         hadActiveSessionRef.current = true;
         setUser(session.user);
         setSessionLostModal({ isOpen: false, reason: 'session_lost' });
-        setAppState('chat');
+        const path = window.location.pathname;
+        if (!path.startsWith('/verify') && !path.startsWith('/integrations')) {
+          setAppState('chat');
+        }
       } else if (event === 'SIGNED_OUT') {
         setUser(null);
         if (isManualLogoutRef.current) {
@@ -1590,6 +1764,7 @@ export default function App() {
     });
 
     return () => {
+      isCancelled = true;
       if (authListener && authListener.subscription) {
         authListener.subscription.unsubscribe();
       }
@@ -4195,17 +4370,25 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
 
       {!showSplash && !authChecking && authError && (
         <div className="min-h-screen flex flex-col justify-center items-center bg-[#00050b] text-white px-6 text-center">
-          <div className="max-w-md bg-gray-900/50 border border-red-500/20 p-8 rounded-2xl backdrop-blur-xl">
+          <div className="max-w-md w-full bg-gray-900/50 border border-red-500/20 p-8 rounded-2xl backdrop-blur-xl">
             <h2 className="text-xl font-bold text-red-400 mb-3">Gagal Memverifikasi Sesi</h2>
             <p className="text-gray-400 text-sm mb-6 leading-relaxed">
               {authError}
             </p>
-            <button
-              onClick={() => { setAuthError(null); setAppState('landing'); }}
-              className="w-full bg-blue-600 hover:bg-blue-500 text-white px-6 py-3 rounded-xl font-medium transition-all"
-            >
-              Kembali ke Beranda
-            </button>
+            <div className="flex flex-col gap-2.5">
+              <button
+                onClick={() => redirectToTmpaRelogin()}
+                className="w-full bg-blue-600 hover:bg-blue-500 text-white px-6 py-3 rounded-xl font-semibold transition-all cursor-pointer"
+              >
+                {lang === 'id' ? 'Login kembali ke TMPA' : 'Log back in to TMPA'}
+              </button>
+              <button
+                onClick={() => { setAuthError(null); setAppState('landing'); }}
+                className="w-full bg-gray-800 hover:bg-gray-700 text-gray-200 px-6 py-2.5 rounded-xl text-sm font-medium transition-all cursor-pointer"
+              >
+                {lang === 'id' ? 'Kembali ke Beranda' : 'Back to Home'}
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -5025,7 +5208,6 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                 <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-200">
                   <div>
                     <h3 className="text-base md:text-lg font-bold text-slate-900 tracking-tight">Pilih Model AI</h3>
-                    <p className="text-xs text-slate-500 mt-0.5">Tentukan model yang disukai untuk memproses obrolan Anda</p>
                   </div>
                   <div className="flex items-center gap-2">
                     <button 
@@ -5049,10 +5231,10 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                         setIsSmartSelectOpen(true);
                       }}
                       className="text-xs font-semibold text-purple-700 hover:text-purple-800 bg-purple-50 border border-purple-200 hover:bg-purple-100 px-3 py-1.5 rounded-full transition-all cursor-pointer flex items-center gap-1.5"
-                      title="Atur tingkat penalaran Smart Select"
+                      title="Atur tingkat penalaran"
                     >
                       <SlidersHorizontal size={14} />
-                      Smart Select: {getSmartSelectEffort(selectedModel, smartSelectLevel).toUpperCase()}
+                      <span>{getSmartSelectEffort(selectedModel, smartSelectLevel).toUpperCase()}</span>
                     </button>
                     <button 
                       onClick={() => setIsModelSelectorOpen(false)}
@@ -5101,22 +5283,19 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                               effort === 'medium' ? 'bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800' :
                               'bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800'
                             }`}>
-                              <Sliders size={10} /> Smart Select: {effort.toUpperCase()}
+                              <Sliders size={10} /> {effort.toUpperCase()}
                             </span>
                           );
                         })()}
                         {isVisionActive && (
                           <span className="text-[10px] font-bold bg-cyan-50 text-cyan-700 border border-cyan-200 px-2 py-0.5 rounded-full flex items-center gap-1">
-                            <Eye size={10} /> Vision Aktif
+                            <Eye size={10} /> Vision
                           </span>
                         )}
                       </div>
                     </div>
                     <h4 className="font-bold text-slate-900 text-sm md:text-base leading-snug">Bluefox Pro</h4>
                     <span className="text-[10px] text-blue-600 font-bold tracking-wider uppercase mt-1">power by agnes-3.0-flash</span>
-                    <p className="text-xs text-slate-500 mt-2 leading-relaxed">
-                      Model tingkat lanjut dengan kemampuan Vision (gambar & frame video) serta penalaran kompleks hingga level Max.
-                    </p>
                   </button>
 
                   {/* Bluefox Standard (agnes-2.5-flash) Choice */}
@@ -5146,22 +5325,19 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                               effort === 'low' ? 'bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800' :
                               'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                             }`}>
-                              <Sliders size={10} /> Smart Select: {effort.toUpperCase()}
+                              <Sliders size={10} /> {effort.toUpperCase()}
                             </span>
                           );
                         })()}
                         {isVisionActive && (
                           <span className="text-[10px] text-slate-400 font-medium flex items-center gap-1">
-                            <Lock size={11} /> Terkunci
+                            <Lock size={11} />
                           </span>
                         )}
                       </div>
                     </div>
                     <h4 className="font-bold text-slate-900 text-sm md:text-base leading-snug">Bluefox Standard</h4>
-                    <span className="text-[10px] text-blue-600 font-bold tracking-wider uppercase mt-1">power by agnes-2.5-flash (Default)</span>
-                    <p className="text-xs text-slate-500 mt-2 leading-relaxed">
-                      Model default seimbang dan stabil untuk percakapan harian, penulisan kode, serta tugas umum.
-                    </p>
+                    <span className="text-[10px] text-blue-600 font-bold tracking-wider uppercase mt-1">power by agnes-2.5-flash</span>
                   </button>
 
                   {/* Bluefox Dilo (glm-4.7-flash) Choice */}
@@ -5183,20 +5359,17 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                       />
                       <div className="flex items-center gap-1.5">
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1 border bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800">
-                          <Sliders size={10} /> Smart Select: AUTO
+                          <Sliders size={10} /> AUTO
                         </span>
                         {isVisionActive && (
                           <span className="text-[10px] text-slate-400 font-medium flex items-center gap-1">
-                            <Lock size={11} /> Terkunci
+                            <Lock size={11} />
                           </span>
                         )}
                       </div>
                     </div>
                     <h4 className="font-bold text-slate-900 text-sm md:text-base leading-snug">Bluefox Dilo</h4>
                     <span className="text-[10px] text-blue-600 font-bold tracking-wider uppercase mt-1">power by glm-4.7-flash</span>
-                    <p className="text-xs text-slate-500 mt-2 leading-relaxed">
-                      Layanan cepat untuk reasoning & percakapan umum yang ramah dan hemat kuota. Effort dikelola secara otomatis.
-                    </p>
                   </button>
                 </div>
               </div>
@@ -5347,22 +5520,13 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                       <SlidersHorizontal size={20} />
                     </div>
                     <div>
-                      <div className="flex items-center gap-2">
-                        <h3 className="text-base md:text-lg font-bold text-slate-900 dark:text-slate-100 tracking-tight">Smart Select</h3>
-                        <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
-                          {selectedModel === 'glm-4.7-flash' 
-                            ? 'Auto (Terkunci)' 
-                            : smartSelectLevel === 'auto' 
-                            ? 'Mode Auto' 
-                            : `Level ${smartSelectLevel.toUpperCase()}`}
-                        </span>
-                      </div>
+                      <h3 className="text-base md:text-lg font-bold text-slate-900 dark:text-slate-100 tracking-tight">Smart Select</h3>
                       <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                         {selectedModel === 'glm-4.7-flash'
-                          ? 'Model Bluefox Dilo (GLM 4.7) menggunakan effort Auto secara mandiri'
+                          ? 'Bluefox Dilo (GLM 4.7)'
                           : selectedModel === 'agnes-2.5-flash'
-                          ? 'Pilihan effort untuk Bluefox Standard (Agnes 2.5): Low, Medium, High'
-                          : 'Pilihan effort untuk Bluefox Pro (Agnes 3.0): Low, Medium, High, Max'}
+                          ? 'Bluefox Standard (Agnes 2.5)'
+                          : 'Bluefox Pro (Agnes 3.0)'}
                       </p>
                     </div>
                   </div>
@@ -5385,53 +5549,40 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                   </div>
                 </div>
 
-                {/* 1. JIKA MODEL GLM 4.7 FLASH: Effort TERKUNCI di AUTO (tidak dapat dipilih) */}
+                {/* 1. JIKA MODEL GLM 4.7 FLASH: Effort TERKUNCI di AUTO */}
                 {selectedModel === 'glm-4.7-flash' ? (
-                  <div className="mb-6 p-6 rounded-2xl bg-sky-50/70 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 text-slate-800 dark:text-slate-200">
-                    <div className="flex items-start gap-3.5">
-                      <div className="w-10 h-10 rounded-2xl bg-sky-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-                        <Lock size={20} />
+                  <div className="p-5 rounded-2xl bg-sky-50/70 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 text-slate-800 dark:text-slate-200">
+                    <div className="flex items-center justify-between gap-3 flex-wrap">
+                      <div className="flex items-center gap-3">
+                        <div className="w-9 h-9 rounded-xl bg-sky-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                          <Lock size={18} />
+                        </div>
+                        <h4 className="font-bold text-sm md:text-base text-sky-950 dark:text-sky-200">
+                          Auto
+                        </h4>
                       </div>
-                      <div className="flex-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <h4 className="font-bold text-sm md:text-base text-sky-950 dark:text-sky-200">
-                            Effort Berpikir: Auto (Terkunci)
-                          </h4>
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-200 dark:bg-sky-900 text-sky-800 dark:text-sky-200">
-                            GLM 4.7 Flash
-                          </span>
-                        </div>
-                        <p className="text-xs text-sky-800/80 dark:text-sky-300/80 mt-1.5 leading-relaxed">
-                          Pada router terbaru untuk model <strong>Bluefox Dilo (glm-4.7-flash)</strong>, tingkat penalaran (thinking effort) dikelola secara <strong>Auto</strong> langsung oleh model dan <strong>tidak dapat dipilih/diubah manual</strong>.
-                        </p>
-                        <p className="text-xs text-slate-600 dark:text-slate-400 mt-2">
-                          Ingin mengatur level penalaran (Low, Medium, High, Max)? Beralih ke salah satu model berikut:
-                        </p>
-                        <div className="flex items-center gap-2.5 mt-3 flex-wrap">
-                          <button
-                            type="button"
-                            onClick={() => handleSelectModel('agnes-2.5-flash')}
-                            className="text-xs font-semibold px-3 py-1.5 rounded-xl bg-blue-600 text-white hover:bg-blue-700 transition-all cursor-pointer shadow-xs"
-                          >
-                            Beralih ke Bluefox Standard (Agnes 2.5: Low, Medium, High)
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleSelectModel('agnes-3.0-flash')}
-                            className="text-xs font-semibold px-3 py-1.5 rounded-xl bg-purple-600 text-white hover:bg-purple-700 transition-all cursor-pointer shadow-xs"
-                          >
-                            Beralih ke Bluefox Pro (Agnes 3.0: Low, Medium, High, Max)
-                          </button>
-                        </div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() => handleSelectModel('agnes-2.5-flash')}
+                          className="text-xs font-semibold px-3 py-1.5 rounded-xl bg-blue-600 text-white hover:bg-blue-700 transition-all cursor-pointer shadow-xs"
+                        >
+                          Bluefox Standard
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSelectModel('agnes-3.0-flash')}
+                          className="text-xs font-semibold px-3 py-1.5 rounded-xl bg-purple-600 text-white hover:bg-purple-700 transition-all cursor-pointer shadow-xs"
+                        >
+                          Bluefox Pro
+                        </button>
                       </div>
                     </div>
                   </div>
                 ) : (
-                  /* 2. JIKA MODEL AGNES 2.5 ATAU AGNES 3.0: Slider & Pilihan Kartu Dinamis */
+                  /* 2. JIKA MODEL AGNES 2.5 ATAU AGNES 3.0: Slider & Pilihan Kartu Bersih */
                   (() => {
                     const isAgnes25 = selectedModel === 'agnes-2.5-flash';
-                    // Agnes 2.5: Low, Medium, High
-                    // Agnes 3.0: Low, Medium, High, Max
                     const allowedSteps: Array<'low' | 'medium' | 'high' | 'max'> = isAgnes25
                       ? ['low', 'medium', 'high']
                       : ['low', 'medium', 'high', 'max'];
@@ -5439,7 +5590,7 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                     const currentEffort = getSmartSelectEffort(selectedModel, smartSelectLevel);
                     let activeStepIndex = allowedSteps.indexOf(currentEffort as any);
                     if (activeStepIndex === -1) {
-                      activeStepIndex = isAgnes25 ? 1 : 2; // Default: Medium for 2.5, High for 3.0
+                      activeStepIndex = isAgnes25 ? 1 : 2;
                     }
 
                     const progressPercentage = (activeStepIndex / (allowedSteps.length - 1)) * 100;
@@ -5451,11 +5602,12 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
 
                     return (
                       <>
-                        <div className="mb-6 p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                        {/* Effort Bar (Level badge ditampilkan di bar saat user mengatur effort) */}
+                        <div className="mb-5 p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
                           <div className="flex items-center justify-between mb-2">
-                            <span className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
+                            <span className="text-xs font-bold text-purple-700 dark:text-purple-300 uppercase tracking-wider flex items-center gap-1.5">
                               <Sliders size={13} className="text-purple-600 dark:text-purple-400" />
-                              Tarik Kontrol Smart Select ({isAgnes25 ? 'Agnes 2.5' : 'Agnes 3.0'}):
+                              Level {currentEffort.toUpperCase()}
                             </span>
                             <div className="flex items-center gap-2">
                               <button
@@ -5466,9 +5618,8 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                                     ? 'bg-purple-600 text-white border-purple-700 shadow-xs'
                                     : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-600 hover:bg-slate-100'
                                 }`}
-                                title="Kembali ke setelan otomatis bawaan model"
                               >
-                                Auto Mode {smartSelectLevel === 'auto' ? '(Aktif)' : ''}
+                                Auto
                               </button>
                             </div>
                           </div>
@@ -5496,7 +5647,7 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                                 setSmartSelectLevel(nextLevel);
                               }}
                               className="absolute top-5 left-0 w-full h-5 opacity-0 cursor-pointer z-20"
-                              aria-label="Tarik tingkat Smart Select"
+                              aria-label="Atur level effort"
                             />
 
                             {/* Step Markers & Clickable Stops */}
@@ -5532,129 +5683,77 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                               })}
                             </div>
                           </div>
-
-                          {/* Current Status Banner */}
-                          <div className="mt-4 pt-3 border-t border-slate-200 dark:border-slate-700/80 flex items-center justify-between text-xs text-slate-600 dark:text-slate-300 flex-wrap gap-2">
-                            <div className="flex items-center gap-1.5">
-                              <span>Model aktif ({isAgnes25 ? 'Bluefox Standard' : 'Bluefox Pro'}):</span>
-                              <strong className="text-purple-700 dark:text-purple-300 uppercase font-bold">
-                                Effort: {currentEffort}
-                              </strong>
-                            </div>
-                            <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                              Geser pin atau klik kartu di bawah
-                            </span>
-                          </div>
                         </div>
 
-                        {/* Kartu Pilihan Effort Dinamis Sesuai Model */}
-                        <div className={`grid grid-cols-1 ${isAgnes25 ? 'md:grid-cols-3' : 'md:grid-cols-2'} gap-3 md:gap-4`}>
+                        {/* Kartu Pilihan Effort Bersih */}
+                        <div className={`grid grid-cols-2 ${isAgnes25 ? 'md:grid-cols-3' : 'md:grid-cols-4'} gap-3`}>
                           {/* Low */}
                           <button 
                             type="button"
                             onClick={() => setSmartSelectLevel('low')}
-                            className={`flex flex-col text-left p-4 rounded-2xl border transition-all cursor-pointer ${
+                            className={`flex items-center justify-between p-3.5 rounded-2xl border transition-all cursor-pointer ${
                               smartSelectLevel === 'low' 
                                 ? 'bg-sky-50/90 dark:bg-sky-950/60 border-2 border-sky-600 shadow-sm' 
                                 : 'bg-white dark:bg-slate-850 border-slate-200 dark:border-slate-800 hover:border-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
                             }`}
                           >
-                            <div className="flex items-center justify-between mb-2">
-                              <div className="flex items-center gap-3">
-                                <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${smartSelectLevel === 'low' ? 'bg-sky-600 text-white' : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'}`}>
-                                  <Sparkles size={18} />
-                                </div>
-                                <div>
-                                  <div className="flex items-center gap-2">
-                                    <h4 className="font-bold text-slate-900 dark:text-slate-100 text-sm md:text-base">Low</h4>
-                                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-sky-100 dark:bg-sky-900/60 text-sky-700 dark:text-sky-300">
-                                      Ringan
-                                    </span>
-                                  </div>
-                                  <span className="text-[11px] text-sky-600 dark:text-sky-400 font-medium">Penalaran cepat & hemat</span>
-                                </div>
+                            <div className="flex items-center gap-2.5">
+                              <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${smartSelectLevel === 'low' ? 'bg-sky-600 text-white' : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'}`}>
+                                <Sparkles size={16} />
                               </div>
-                              {smartSelectLevel === 'low' && (
-                                <div className="w-5 h-5 rounded-full bg-sky-600 text-white flex items-center justify-center">
-                                  <Check size={12} className="stroke-[3]" />
-                                </div>
-                              )}
+                              <h4 className="font-bold text-slate-900 dark:text-slate-100 text-sm">Low</h4>
                             </div>
-                            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed pl-12">
-                              Proses berpikir singkat untuk menyelaraskan konteks percakapan secara efisien.
-                            </p>
+                            {smartSelectLevel === 'low' && (
+                              <div className="w-5 h-5 rounded-full bg-sky-600 text-white flex items-center justify-center shrink-0">
+                                <Check size={12} className="stroke-[3]" />
+                              </div>
+                            )}
                           </button>
 
                           {/* Medium */}
                           <button 
                             type="button"
                             onClick={() => setSmartSelectLevel('medium')}
-                            className={`flex flex-col text-left p-4 rounded-2xl border transition-all cursor-pointer ${
+                            className={`flex items-center justify-between p-3.5 rounded-2xl border transition-all cursor-pointer ${
                               smartSelectLevel === 'medium' || (smartSelectLevel === 'auto' && isAgnes25)
                                 ? 'bg-blue-50/90 dark:bg-blue-950/60 border-2 border-blue-600 shadow-sm' 
                                 : 'bg-white dark:bg-slate-850 border-slate-200 dark:border-slate-800 hover:border-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
                             }`}
                           >
-                            <div className="flex items-center justify-between mb-2">
-                              <div className="flex items-center gap-3">
-                                <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${(smartSelectLevel === 'medium' || (smartSelectLevel === 'auto' && isAgnes25)) ? 'bg-blue-600 text-white' : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'}`}>
-                                  <Cpu size={18} />
-                                </div>
-                                <div>
-                                  <div className="flex items-center gap-2">
-                                    <h4 className="font-bold text-slate-900 dark:text-slate-100 text-sm md:text-base">Medium</h4>
-                                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/60 text-blue-700 dark:text-blue-300">
-                                      Seimbang
-                                    </span>
-                                  </div>
-                                  <span className="text-[11px] text-blue-600 dark:text-blue-400 font-medium">Penalaran terstruktur</span>
-                                </div>
+                            <div className="flex items-center gap-2.5">
+                              <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${(smartSelectLevel === 'medium' || (smartSelectLevel === 'auto' && isAgnes25)) ? 'bg-blue-600 text-white' : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'}`}>
+                                <Cpu size={16} />
                               </div>
-                              {(smartSelectLevel === 'medium' || (smartSelectLevel === 'auto' && isAgnes25)) && (
-                                <div className="w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center">
-                                  <Check size={12} className="stroke-[3]" />
-                                </div>
-                              )}
+                              <h4 className="font-bold text-slate-900 dark:text-slate-100 text-sm">Medium</h4>
                             </div>
-                            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed pl-12">
-                              Analisis logika berimbang. Bawaan default optimal untuk model <strong>Bluefox Standard (Agnes 2.5)</strong>.
-                            </p>
+                            {(smartSelectLevel === 'medium' || (smartSelectLevel === 'auto' && isAgnes25)) && (
+                              <div className="w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center shrink-0">
+                                <Check size={12} className="stroke-[3]" />
+                              </div>
+                            )}
                           </button>
 
                           {/* High */}
                           <button 
                             type="button"
                             onClick={() => setSmartSelectLevel('high')}
-                            className={`flex flex-col text-left p-4 rounded-2xl border transition-all cursor-pointer ${
+                            className={`flex items-center justify-between p-3.5 rounded-2xl border transition-all cursor-pointer ${
                               smartSelectLevel === 'high' || (smartSelectLevel === 'auto' && !isAgnes25)
                                 ? 'bg-purple-50/90 dark:bg-purple-950/60 border-2 border-purple-600 shadow-sm' 
                                 : 'bg-white dark:bg-slate-850 border-slate-200 dark:border-slate-800 hover:border-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
                             }`}
                           >
-                            <div className="flex items-center justify-between mb-2">
-                              <div className="flex items-center gap-3">
-                                <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${(smartSelectLevel === 'high' || (smartSelectLevel === 'auto' && !isAgnes25)) ? 'bg-purple-600 text-white' : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'}`}>
-                                  <Brain size={18} />
-                                </div>
-                                <div>
-                                  <div className="flex items-center gap-2">
-                                    <h4 className="font-bold text-slate-900 dark:text-slate-100 text-sm md:text-base">High</h4>
-                                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-purple-100 dark:bg-purple-900/60 text-purple-700 dark:text-purple-300 animate-pulse">
-                                      Tinggi
-                                    </span>
-                                  </div>
-                                  <span className="text-[11px] text-purple-600 dark:text-purple-400 font-semibold">Daya pemikiran tinggi</span>
-                                </div>
+                            <div className="flex items-center gap-2.5">
+                              <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${(smartSelectLevel === 'high' || (smartSelectLevel === 'auto' && !isAgnes25)) ? 'bg-purple-600 text-white' : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'}`}>
+                                <Brain size={16} />
                               </div>
-                              {(smartSelectLevel === 'high' || (smartSelectLevel === 'auto' && !isAgnes25)) && (
-                                <div className="w-5 h-5 rounded-full bg-purple-600 text-white flex items-center justify-center">
-                                  <Check size={12} className="stroke-[3]" />
-                                </div>
-                              )}
+                              <h4 className="font-bold text-slate-900 dark:text-slate-100 text-sm">High</h4>
                             </div>
-                            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed pl-12">
-                              Daya pikir mendalam untuk coding rumit, penalaran bertingkat, dan visual. Bawaan <strong>Bluefox Pro</strong>.
-                            </p>
+                            {(smartSelectLevel === 'high' || (smartSelectLevel === 'auto' && !isAgnes25)) && (
+                              <div className="w-5 h-5 rounded-full bg-purple-600 text-white flex items-center justify-center shrink-0">
+                                <Check size={12} className="stroke-[3]" />
+                              </div>
+                            )}
                           </button>
 
                           {/* Max (Khusus Agnes 3.0 Pro) */}
@@ -5662,36 +5761,23 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                             <button 
                               type="button"
                               onClick={() => setSmartSelectLevel('max')}
-                              className={`flex flex-col text-left p-4 rounded-2xl border transition-all cursor-pointer ${
+                              className={`flex items-center justify-between p-3.5 rounded-2xl border transition-all cursor-pointer ${
                                 smartSelectLevel === 'max' 
                                   ? 'bg-fuchsia-50/90 dark:bg-fuchsia-950/60 border-2 border-fuchsia-600 shadow-sm' 
                                   : 'bg-white dark:bg-slate-850 border-slate-200 dark:border-slate-800 hover:border-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
                               }`}
                             >
-                              <div className="flex items-center justify-between mb-2">
-                                <div className="flex items-center gap-3">
-                                  <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${smartSelectLevel === 'max' ? 'bg-fuchsia-600 text-white' : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'}`}>
-                                    <Zap size={18} />
-                                  </div>
-                                  <div>
-                                    <div className="flex items-center gap-2">
-                                      <h4 className="font-bold text-slate-900 dark:text-slate-100 text-sm md:text-base">Max</h4>
-                                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-fuchsia-100 dark:bg-fuchsia-900/60 text-fuchsia-700 dark:text-fuchsia-300 animate-pulse">
-                                        Maksimal (Puncak)
-                                      </span>
-                                    </div>
-                                    <span className="text-[11px] text-fuchsia-600 dark:text-fuchsia-400 font-semibold">Eksplorasi pemikiran terdalam</span>
-                                  </div>
+                              <div className="flex items-center gap-2.5">
+                                <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${smartSelectLevel === 'max' ? 'bg-fuchsia-600 text-white' : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'}`}>
+                                  <Zap size={16} />
                                 </div>
-                                {smartSelectLevel === 'max' && (
-                                  <div className="w-5 h-5 rounded-full bg-fuchsia-600 text-white flex items-center justify-center">
-                                    <Check size={12} className="stroke-[3]" />
-                                  </div>
-                                )}
+                                <h4 className="font-bold text-slate-900 dark:text-slate-100 text-sm">Max</h4>
                               </div>
-                              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed pl-12">
-                                Tingkat penalaran paling intensif untuk pembuktian matematika kompleks, arsitektur enterprise, dan riset kritis.
-                              </p>
+                              {smartSelectLevel === 'max' && (
+                                <div className="w-5 h-5 rounded-full bg-fuchsia-600 text-white flex items-center justify-center shrink-0">
+                                  <Check size={12} className="stroke-[3]" />
+                                </div>
+                              )}
                             </button>
                           )}
                         </div>
@@ -5699,34 +5785,6 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                     );
                   })()
                 )}
-
-                {/* Auto Mode Breakdown Explainer */}
-                <div className="mt-5 p-4 rounded-xl bg-slate-100/70 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700/60">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                      Spesifikasi Effort Tiap Model (Router Baru):
-                    </span>
-                    {smartSelectLevel !== 'auto' && selectedModel !== 'glm-4.7-flash' && (
-                      <span className="text-[10px] text-purple-600 dark:text-purple-400 font-medium">
-                        *Level manual: {smartSelectLevel.toUpperCase()}
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-purple-100 dark:bg-purple-950/60 text-purple-800 dark:text-purple-300 border border-purple-200 dark:border-purple-800 flex items-center gap-1.5">
-                      <span className="w-1.5 h-1.5 rounded-full bg-purple-600 animate-pulse" />
-                      Bluefox Pro (Agnes 3.0): <strong>LOW, MEDIUM, HIGH, MAX</strong>
-                    </span>
-                    <span className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-blue-100 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 border border-blue-200 dark:border-blue-800 flex items-center gap-1.5">
-                      <span className="w-1.5 h-1.5 rounded-full bg-blue-600 animate-pulse" />
-                      Bluefox Standard (Agnes 2.5): <strong>LOW, MEDIUM, HIGH</strong>
-                    </span>
-                    <span className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-sky-100 dark:bg-sky-950/60 text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-800 flex items-center gap-1.5">
-                      <span className="w-1.5 h-1.5 rounded-full bg-sky-600 animate-pulse" />
-                      Bluefox Dilo (GLM 4.7): <strong>AUTO (Terkunci)</strong>
-                    </span>
-                  </div>
-                </div>
               </div>
             </motion.div>
           </div>
