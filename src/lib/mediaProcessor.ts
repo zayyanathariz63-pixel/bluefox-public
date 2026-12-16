@@ -1,9 +1,11 @@
-import * as pdfjsLib from "pdfjs-dist";
-import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import * as pdfjsLib from "pdfjs-dist/legacy/build/pdf.mjs";
+import pdfWorkerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 import { transcribeWithBluefoxWhisper } from "./mediaExtractor";
 
-// Atur worker PDF.js agar berjalan lokal tanpa gagal load CDN
-pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+// Atur worker PDF.js legacy agar kompatibel di semua browser mobile/desktop tanpa gagal load CDN
+if (typeof window !== "undefined") {
+  pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+}
 
 export interface PreparedFramePayload {
   second?: number;
@@ -297,95 +299,166 @@ export async function processVideoForBluefox(params: {
   };
 }
 
+export interface PdfProgressStep {
+  id: string;
+  label: string;
+  detail?: string;
+  status: "PENDING" | "PROCESSING" | "DONE" | "SCAN";
+}
+
 /**
  * Mengambil teks utuh dari PDF dan merender maksimal 2 halaman pertama ke JPG (< 200 KB).
  */
 export async function processPdfForBluefox(params: {
   pdfFile: File;
   maxPagesToExtractText?: number;
-  onStatus?: (statusText: string, progressPercent?: number) => void;
+  onStatus?: (statusText: string, progressPercent?: number, steps?: PdfProgressStep[]) => void;
 }): Promise<PdfProcessResult> {
   const { pdfFile, maxPagesToExtractText = 30, onStatus } = params;
 
-  onStatus?.("Membaca teks dokumen PDF...", 20);
+  const initialSteps: PdfProgressStep[] = [
+    { id: "extract-text", label: "Ekstrak Teks Dokumen", detail: "Membaca halaman PDF", status: "PROCESSING" },
+    { id: "page-1", label: "Halaman 1 -> JPG", detail: "Menunggu", status: "PENDING" },
+    { id: "page-2", label: "Halaman 2 -> JPG", detail: "Menunggu", status: "PENDING" },
+  ];
+
+  const emitSteps = (text: string, pct: number, steps: PdfProgressStep[]) => {
+    onStatus?.(text, pct, steps.map((s) => ({ ...s })));
+  };
+
+  emitSteps("Membaca teks dokumen PDF...", 18, initialSteps);
 
   const arrayBuffer = await pdfFile.arrayBuffer();
   const loadingTask = pdfjsLib.getDocument({
     data: new Uint8Array(arrayBuffer),
     useSystemFonts: true,
   });
-  const pdfDoc = await loadingTask.promise;
 
-  const totalPages = pdfDoc.numPages;
-  const textLimit = Math.min(totalPages, maxPagesToExtractText);
-  const pageTextList: string[] = [];
+  try {
+    const pdfDoc = await loadingTask.promise;
+    const totalPages = pdfDoc.numPages;
+    const textLimit = Math.min(totalPages, maxPagesToExtractText);
+    const previewPageCount = Math.min(2, totalPages);
 
-  for (let pageNum = 1; pageNum <= textLimit; pageNum++) {
-    const page = await pdfDoc.getPage(pageNum);
-    const textContent = await page.getTextContent();
-    const pageStrings = textContent.items
-      .map((item) => ("str" in item && typeof item.str === "string" ? item.str : ""))
-      .filter(Boolean);
+    const steps: PdfProgressStep[] = [
+      { id: "extract-text", label: "Ekstrak Teks Dokumen", detail: `0 / ${textLimit} halaman`, status: "PROCESSING" },
+      ...Array.from({ length: previewPageCount }, (_, idx) => ({
+        id: `page-${idx + 1}`,
+        label: `Halaman ${idx + 1} -> JPG (< 200 KB)`,
+        detail: "Menunggu",
+        status: "PENDING" as const,
+      })),
+    ];
 
-    const combinedPageText = pageStrings.join(" ").replace(/\s+/g, " ").trim();
-    if (combinedPageText) {
-      pageTextList.push(`[Halaman ${pageNum}]\n${combinedPageText}`);
-    }
-  }
+    emitSteps("Membaca teks dokumen PDF...", 28, steps);
 
-  onStatus?.("Merender 2 halaman pertama PDF ke JPG...", 60);
+    const pageTextList: string[] = [];
+    for (let pageNum = 1; pageNum <= textLimit; pageNum++) {
+      const page = await pdfDoc.getPage(pageNum);
+      const textContent = await page.getTextContent();
+      const pageStrings = textContent.items
+        .map((item) => ("str" in item && typeof item.str === "string" ? item.str : ""))
+        .filter(Boolean);
 
-  const frames: PreparedFramePayload[] = [];
-  const previewPageCount = Math.min(2, totalPages);
-
-  for (let pageNum = 1; pageNum <= previewPageCount; pageNum++) {
-    const page = await pdfDoc.getPage(pageNum);
-    const viewport = page.getViewport({ scale: 1.4 });
-
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.round(viewport.width);
-    canvas.height = Math.round(viewport.height);
-
-    const ctx = canvas.getContext("2d");
-    if (!ctx) {
-      throw new Error("Canvas 2D tidak tersedia untuk PDF.");
+      const combinedPageText = pageStrings.join(" ").replace(/\s+/g, " ").trim();
+      if (combinedPageText) {
+        pageTextList.push(`[Halaman ${pageNum}]\n${combinedPageText}`);
+      }
     }
 
-    ctx.fillStyle = "#FFFFFF";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const combinedText = pageTextList.join("\n\n");
+    steps[0] = {
+      ...steps[0],
+      detail: combinedText.trim()
+        ? `${totalPages} halaman terbaca`
+        : `${totalPages} hal (PDF scan / gambar)`,
+      status: combinedText.trim() ? "DONE" : "SCAN",
+    };
 
-    await page.render({
-      canvas: null,
-      canvasContext: ctx,
-      viewport,
-    }).promise;
+    emitSteps("Mengonversi halaman awal PDF ke JPG...", 52, steps);
 
-    const { dataUrl, sizeBytes } = await compressCanvasToJpgUnder200KB(canvas);
+    const frames: PreparedFramePayload[] = [];
 
-    frames.push({
-      page: pageNum,
-      file_name: `pdf_page_${String(pageNum).padStart(2, "0")}.jpg`,
-      mime_type: "image/jpeg",
-      size_kb: Number((sizeBytes / 1024).toFixed(1)),
-      base64: dataUrl,
-    });
+    for (let pageNum = 1; pageNum <= previewPageCount; pageNum++) {
+      const stepIdx = pageNum;
+      steps[stepIdx] = {
+        ...steps[stepIdx],
+        detail: "Merender canvas...",
+        status: "PROCESSING",
+      };
+      emitSteps(`Mengonversi halaman ${pageNum} dari ${previewPageCount} ke JPG...`, pageNum === 1 ? 62 : 82, steps);
 
-    onStatus?.(
-      `Halaman ${pageNum} dari ${previewPageCount} selesai (${(sizeBytes / 1024).toFixed(1)} KB)`,
-      pageNum === 1 ? 80 : 95
-    );
+      const page = await pdfDoc.getPage(pageNum);
+      const baseViewport = page.getViewport({ scale: 1 });
+      const maxBaseSide = Math.max(baseViewport.width, baseViewport.height, 1);
+      const safeScale = Math.min(1.6, Math.max(0.75, 1280 / maxBaseSide));
+      const viewport = page.getViewport({ scale: safeScale });
+
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(viewport.width));
+      canvas.height = Math.max(1, Math.round(viewport.height));
+
+      try {
+        await page.render({
+          canvas,
+          viewport,
+          background: "#FFFFFF",
+        }).promise;
+      } catch (renderErr) {
+        console.warn(`Fallback canvasContext render halaman ${pageNum}:`, renderErr);
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          throw new Error("Canvas 2D tidak tersedia untuk PDF.");
+        }
+        ctx.fillStyle = "#FFFFFF";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        await page.render({
+          canvas: null,
+          canvasContext: ctx,
+          viewport,
+        }).promise;
+      }
+
+      const { dataUrl, sizeBytes } = await compressCanvasToJpgUnder200KB(canvas);
+      const sizeKb = Number((sizeBytes / 1024).toFixed(1));
+
+      frames.push({
+        page: pageNum,
+        file_name: `pdf_page_${String(pageNum).padStart(2, "0")}.jpg`,
+        mime_type: "image/jpeg",
+        size_kb: sizeKb,
+        base64: dataUrl,
+      });
+
+      steps[stepIdx] = {
+        ...steps[stepIdx],
+        detail: `${sizeKb} KB (JPG)`,
+        status: "DONE",
+      };
+
+      emitSteps(
+        `Halaman ${pageNum} dari ${previewPageCount} selesai (${sizeKb} KB)`,
+        pageNum === 1 ? 78 : 96,
+        steps
+      );
+    }
+
+    emitSteps("Konversi PDF ke JPG selesai.", 100, steps);
+
+    return {
+      media_type: "pdf",
+      pdf_name: pdfFile.name,
+      pdf_text: combinedText,
+      total_pages: totalPages,
+      frames,
+    };
+  } finally {
+    try {
+      await loadingTask.destroy();
+    } catch {
+      // Abaikan cleanup error
+    }
   }
-
-  await loadingTask.destroy();
-  onStatus?.("Dokumen PDF siap dikirim.", 100);
-
-  return {
-    media_type: "pdf",
-    pdf_name: pdfFile.name,
-    pdf_text: pageTextList.join("\n\n"),
-    total_pages: totalPages,
-    frames,
-  };
 }
 
 /**

@@ -1,7 +1,7 @@
-import * as pdfjsLib from 'pdfjs-dist';
-import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
+import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 
-// Konfigurasi worker PDF.js agar berjalan lokal tanpa gagal load CDN
+// Konfigurasi worker PDF.js legacy agar berjalan lokal di semua browser tanpa gagal load CDN
 if (typeof window !== 'undefined') {
   pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 }

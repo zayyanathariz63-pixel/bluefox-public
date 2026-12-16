@@ -13,6 +13,7 @@ import {
   compressImageFileToJpg,
   processVideoForBluefox,
   processPdfForBluefox,
+  PdfProgressStep,
 } from '../lib/mediaProcessor';
 import { MOTION_PRESETS, MOTION_MODELS, formatMotionModelName } from '../lib/motion';
 import { getAppStyle, AppStyle } from '../lib/styleManager';
@@ -150,6 +151,7 @@ export function ChatInput({
     subStatus?: string;
     fileName?: string;
     audioTimeline?: AudioSecondStatus[];
+    pdfSteps?: PdfProgressStep[];
   }>({ isOpen: false, progress: 0, status: '' });
   const [timelinePreviewMedia, setTimelinePreviewMedia] = useState<MediaAttachment | null>(null);
   const [errorModal, setErrorModal] = useState<CustomErrorModal | null>(null);
@@ -659,16 +661,24 @@ export function ChatInput({
           try {
             setExtractProgress({
               isOpen: true,
-              progress: 15,
-              status: 'Membaca dokumen PDF...',
-              subStatus: 'Ekstrak teks & render 2 halaman awal (< 200 KB)',
+              progress: 10,
+              status: 'Menyiapkan dokumen PDF...',
+              subStatus: 'Ekstrak teks & konversi halaman awal ke JPG (< 200 KB)',
               fileName: file.name,
               audioTimeline: undefined,
+              pdfSteps: [
+                { id: 'extract-text', label: 'Ekstrak Teks Dokumen', detail: 'Menyiapkan...', status: 'PROCESSING' },
+                { id: 'page-1', label: 'Halaman 1 -> JPG', detail: 'Menunggu', status: 'PENDING' },
+                { id: 'page-2', label: 'Halaman 2 -> JPG', detail: 'Menunggu', status: 'PENDING' },
+              ],
             });
+
+            // Beri jeda 1 frame agar popup roket ter-render jelas sebelum worker PDF berjalan
+            await new Promise((resolve) => setTimeout(resolve, 70));
 
             const pdfData = await processPdfForBluefox({
               pdfFile: file,
-              onStatus: (statusText, progressPercent) => {
+              onStatus: (statusText, progressPercent, steps) => {
                 setExtractProgress((prev) => ({
                   ...prev,
                   isOpen: true,
@@ -676,9 +686,13 @@ export function ChatInput({
                   status: statusText,
                   subStatus: 'Ekstrak teks & 2 halaman JPG < 200 KB',
                   fileName: file.name,
+                  ...(steps ? { pdfSteps: steps } : {}),
                 }));
               },
             });
+
+            // Tahan sejenak di 100% agar progres popup terlihat selesai sebelum tertutup
+            await new Promise((resolve) => setTimeout(resolve, 420));
 
             if (pdfData.frames.length > 0) {
               pdfData.frames.forEach((frame, idx) => {
@@ -722,14 +736,17 @@ export function ChatInput({
             console.warn("Gagal memproses file PDF:", err);
             setErrorModal({
               isOpen: true,
-              title: "Gagal Membaca File PDF",
-              message: `File PDF "${file.name}" tidak dapat diproses. Pastikan file valid dan tidak dikunci sandi.`,
+              title: "Gagal Mengonversi PDF ke JPG",
+              message: err?.message
+                ? `File PDF "${file.name}" gagal diproses: ${err.message}`
+                : `File PDF "${file.name}" tidak dapat diproses. Pastikan file valid dan tidak dikunci sandi.`,
               fileName: file.name
             });
             continue;
           } finally {
-            setExtractProgress({ isOpen: false, progress: 0, status: '', audioTimeline: undefined });
+            setExtractProgress({ isOpen: false, progress: 0, status: '', audioTimeline: undefined, pdfSteps: undefined });
           }
+          continue;
         }
         // 2. Pemrosesan File TXT & MD: Dikonversi langsung ke teks di input prompt (TANPA VISION)
         const isTxtOrMd = lowerName.endsWith('.txt') || lowerName.endsWith('.md') || lowerName.endsWith('.markdown');
@@ -1361,7 +1378,7 @@ export function ChatInput({
         className="hidden"
       />
 
-      {/* POPUP ROKET TERBANG & BAR PROGRES SAAT EKSTRAKSI VIDEO/AUDIO */}
+      {/* POPUP ROKET TERBANG & BAR PROGRES SAAT EKSTRAKSI VIDEO/AUDIO/PDF */}
       <MediaExtractProgressModal
         isOpen={extractProgress.isOpen}
         progress={extractProgress.progress}
@@ -1369,6 +1386,7 @@ export function ChatInput({
         subStatus={extractProgress.subStatus}
         fileName={extractProgress.fileName}
         audioTimeline={extractProgress.audioTimeline}
+        pdfSteps={extractProgress.pdfSteps}
       />
 
       {/* POPUP DETAIL TIMELINE YES/NO AUDIO & TRANSKRIP WHISPER */}
@@ -2216,7 +2234,7 @@ export function ChatInput({
                   )}
                   title="Konektor & Upload File"
                 >
-                  {isProcessingMedia ? (
+                  {isProcessingMedia && !extractProgress.isOpen ? (
                     <Loader2 className="w-5 h-5 animate-spin text-blue-500" />
                   ) : (
                     <Link2 className="w-5 h-5" />

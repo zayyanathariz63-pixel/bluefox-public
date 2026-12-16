@@ -1,6 +1,7 @@
 import { motion, AnimatePresence } from 'motion/react';
-import { Rocket, Volume2, VolumeX } from 'lucide-react';
+import { Rocket, Volume2, VolumeX, FileText, CheckCircle2, Clock, Eye } from 'lucide-react';
 import { AudioSecondStatus } from '../types';
+import { PdfProgressStep } from '../lib/mediaProcessor';
 
 interface MediaExtractProgressModalProps {
   isOpen: boolean;
@@ -9,6 +10,7 @@ interface MediaExtractProgressModalProps {
   subStatus?: string;
   fileName?: string;
   audioTimeline?: AudioSecondStatus[];
+  pdfSteps?: PdfProgressStep[];
 }
 
 export function MediaExtractProgressModal({
@@ -18,10 +20,12 @@ export function MediaExtractProgressModal({
   subStatus,
   fileName,
   audioTimeline,
+  pdfSteps,
 }: MediaExtractProgressModalProps) {
   const clampedProgress = Math.max(0, Math.min(100, Math.round(progress)));
   const yesCount = audioTimeline ? audioTimeline.filter((t) => t.status === 'YES AUDIO').length : 0;
   const noCount = audioTimeline ? audioTimeline.filter((t) => t.status === 'NO AUDIO').length : 0;
+  const donePdfCount = pdfSteps ? pdfSteps.filter((s) => s.status === 'DONE' || s.status === 'SCAN').length : 0;
 
   return (
     <AnimatePresence>
@@ -35,7 +39,7 @@ export function MediaExtractProgressModal({
             className="fixed inset-0 bg-slate-500/75 dark:bg-slate-800/80 backdrop-blur-sm"
           />
 
-          {/* Popup di bagian tengah dengan roket terbang & progress bar + daftar YES AUDIO / NO AUDIO */}
+          {/* Popup di bagian tengah dengan roket terbang & progress bar + daftar status */}
           <motion.div
             initial={{ opacity: 0, scale: 0.92, y: 16 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -118,6 +122,72 @@ export function MediaExtractProgressModal({
                 </span>
               </div>
             </div>
+
+            {/* Daftar Tahap Konversi PDF ke JPG */}
+            {pdfSteps && pdfSteps.length > 0 && (
+              <div className="mt-4 pt-3 border-t border-slate-200 dark:border-slate-800 text-left">
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+                    <FileText size={12} className="text-blue-600 dark:text-blue-400" />
+                    Proses Konversi PDF ke JPG
+                  </span>
+                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-mono font-semibold tabular-nums">
+                    {donePdfCount}/{pdfSteps.length} TAHAP
+                  </span>
+                </div>
+
+                <div className="max-h-36 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 divide-y divide-slate-200/70 dark:divide-slate-800/70">
+                  {pdfSteps.map((step) => {
+                    const isDone = step.status === 'DONE';
+                    const isScan = step.status === 'SCAN';
+                    const isActive = step.status === 'PROCESSING';
+                    return (
+                      <div
+                        key={step.id}
+                        className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-[11px] font-mono tabular-nums"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <span className="font-semibold text-slate-700 dark:text-slate-300 block truncate">
+                            {step.label}
+                          </span>
+                          {step.detail && (
+                            <span className="text-[10px] text-slate-400 block truncate">
+                              {step.detail}
+                            </span>
+                          )}
+                        </div>
+                        <span
+                          className={
+                            isDone
+                              ? 'inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100/90 dark:bg-emerald-900/50 text-emerald-800 dark:text-emerald-300 font-bold text-[10px] shrink-0'
+                              : isScan
+                              ? 'inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-cyan-100/90 dark:bg-cyan-900/50 text-cyan-800 dark:text-cyan-300 font-bold text-[10px] shrink-0'
+                              : isActive
+                              ? 'inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-100/90 dark:bg-blue-900/50 text-blue-800 dark:text-blue-300 font-bold text-[10px] shrink-0'
+                              : 'inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-400 font-semibold text-[10px] shrink-0'
+                          }
+                        >
+                          {isDone ? (
+                            <CheckCircle2 size={10} />
+                          ) : isScan ? (
+                            <Eye size={10} />
+                          ) : (
+                            <Clock size={10} />
+                          )}
+                          {step.status === 'DONE'
+                            ? 'SELESAI'
+                            : step.status === 'SCAN'
+                            ? 'PDF SCAN'
+                            : step.status === 'PROCESSING'
+                            ? 'PROSES'
+                            : 'MENUNGGU'}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* Daftar Status Per Detik: YES AUDIO & NO AUDIO */}
             {audioTimeline && audioTimeline.length > 0 && (
