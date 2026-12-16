@@ -254,8 +254,12 @@ async function dispatchBluefoxEdgeFunction(
             const raw = localStorage.getItem(key);
             if (raw) {
               const parsed = JSON.parse(raw);
-              if (parsed?.access_token) {
-                authToken = parsed.access_token;
+              const candidateToken =
+                parsed?.access_token ||
+                parsed?.currentSession?.access_token ||
+                parsed?.session?.access_token;
+              if (candidateToken) {
+                authToken = candidateToken;
                 break;
               }
             }
@@ -306,8 +310,16 @@ async function dispatchBluefoxEdgeFunction(
     }
   }
 
+  // Jangan langsung keluarkan user yang sudah login jika sesi Supabase sebenarnya masih aktif
   if (response.status === 401 && typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('tmpa_session_lost'));
+    try {
+      const { data: { user: verifiedUser } } = await supabase.auth.getUser();
+      if (!verifiedUser) {
+        window.dispatchEvent(new CustomEvent('tmpa_session_lost'));
+      }
+    } catch {
+      // Abaikan jika gagal mengecek auth; jangan paksa logout
+    }
   }
 
   // 4. Parse respons
@@ -324,6 +336,8 @@ async function dispatchBluefoxEdgeFunction(
     const errorObj = new Error(errorMsg);
     (errorObj as any).status = response.status;
     (errorObj as any).data = data;
+    (errorObj as any).endpoint = edgeFunctionUrl;
+    (errorObj as any).rawResponse = textResponse;
     throw errorObj;
   }
 

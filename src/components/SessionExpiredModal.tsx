@@ -24,19 +24,19 @@ export function SessionExpiredModal({
 
   const title = isLoginRequired
     ? isId
-      ? 'Login Akun Diperlukan'
-      : 'Account Login Required'
+      ? 'Perlu Login'
+      : 'Login Required'
     : isId
-      ? 'Sesi Anda Telah Berakhir'
-      : 'Your Session Has Expired';
+      ? 'Sesi Berakhir'
+      : 'Session Ended';
 
   const description = isLoginRequired
     ? isId
-      ? 'Akses tamu telah dinonaktifkan. Silakan login menggunakan akun TMPA Anda di account.tmpa.my.id untuk mulai menggunakan Bluefox.'
-      : 'Guest access has been disabled. Please log in with your TMPA account at account.tmpa.my.id to start using Bluefox.'
+      ? 'Silakan login kembali ke TMPA untuk mulai menggunakan Bluefox.'
+      : 'Please log back in to TMPA to start using Bluefox.'
     : isId
-      ? 'Sesi akun Anda terputus atau sudah tidak valid. Demi keamanan, Anda wajib login ulang ke account.tmpa.my.id untuk melanjutkan.'
-      : 'Your account session was lost or is no longer valid. For security, you must log in again at account.tmpa.my.id to continue.';
+      ? 'Sesi akun Anda telah berakhir. Silakan login kembali ke TMPA untuk melanjutkan.'
+      : 'Your account session has ended. Please log back in to TMPA to continue.';
 
   return (
     <div
@@ -63,16 +63,7 @@ export function SessionExpiredModal({
           </div>
         </div>
 
-        <div className="mt-4 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700/70 flex items-center justify-between text-xs">
-          <span className="text-slate-500 dark:text-slate-400 font-medium">
-            {isId ? 'Portal Autentikasi' : 'Auth Portal'}
-          </span>
-          <span className="font-mono font-semibold text-blue-600 dark:text-blue-400">
-            account.tmpa.my.id
-          </span>
-        </div>
-
-        <div className="mt-4 flex flex-col gap-2">
+        <div className="mt-5 flex flex-col gap-2">
           <button
             type="button"
             onClick={onRelogin}
@@ -80,13 +71,7 @@ export function SessionExpiredModal({
           >
             <LogIn size={16} />
             <span>
-              {isLoginRequired
-                ? isId
-                  ? 'Login ke account.tmpa.my.id'
-                  : 'Log In to account.tmpa.my.id'
-                : isId
-                  ? 'Login Ulang ke account.tmpa.my.id'
-                  : 'Re-login to account.tmpa.my.id'}
+              {isId ? 'Login kembali ke TMPA' : 'Log back in to TMPA'}
             </span>
             <ArrowUpRight size={15} />
           </button>

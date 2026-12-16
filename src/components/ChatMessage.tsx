@@ -22,6 +22,7 @@ import { SCRIPT_PAKAI_AI_URL } from '../lib/scriptGate';
 
 interface ChatMessageProps {
   message: Message;
+  isAdminBadge?: boolean;
   onEdit?: (id: string, newText: string) => void;
   onRetry?: (id: string) => void;
   onStop?: () => void;
@@ -136,6 +137,7 @@ const CustomBlockquote = ({ children, ...props }: any) => {
 
 export function ChatMessage({ 
   message, 
+  isAdminBadge = false,
   onEdit, 
   onRetry, 
   onStop, 
@@ -240,6 +242,12 @@ export function ChatMessage({
   const isErrorMessage = !isUser && (
     message.text.includes('Kendala Pemrosesan') ||
     message.text.includes('Server Processing Issue') ||
+    message.text.includes('Pesan Belum Dapat Diproses') ||
+    message.text.includes('Request Could Not Be Processed') ||
+    message.text.includes('Koneksi Terganggu') ||
+    message.text.includes('Connection Interrupted') ||
+    message.text.includes('Waktu Tunggu Habis') ||
+    message.text.includes('Request Timed Out') ||
     message.text.includes('HTTP 405') ||
     message.text.includes('HTTP 404') ||
     message.text.includes('HTTP 400') ||
@@ -252,6 +260,7 @@ export function ChatMessage({
     message.text.includes('### Metode') ||
     message.text.includes('### Waktu Tunggu') ||
     message.text.includes('### Kendala') ||
+    message.text.includes('### Detail Error') ||
     message.text.includes('### ⚠️')
   );
 
@@ -561,7 +570,11 @@ export function ChatMessage({
                   <div className="p-1.5 rounded-lg bg-rose-100 dark:bg-rose-900/80 text-rose-600 dark:text-rose-300">
                     <AlertTriangle size={16} />
                   </div>
-                  <span>{isId ? 'Kendala Pemrosesan Server' : 'Server Processing Issue'}</span>
+                  <span>
+                    {isAdminBadge
+                      ? (isId ? 'Detail Error Supabase / Server (Admin)' : 'Supabase / Server Error Details (Admin)')
+                      : (isId ? 'Terjadi Kendala' : 'Something Went Wrong')}
+                  </span>
                 </div>
                 <div className="text-xs sm:text-sm leading-relaxed text-slate-700 dark:text-slate-300 markdown-body">
                   <ReactMarkdown 

@@ -123,6 +123,15 @@ function getTmpaSession() {
   return getSharedTmpaSession();
 }
 
+export const TMPA_RELOGIN_URL =
+  'https://account.tmpa.my.id/account?client_id=bluefox&device_id=11933592-92e8-4000-a2e9-b398d2aba5ca&redirect_uri=https%3A%2F%2Fbluefox.tmpa.my.id%2Fticket';
+
+export function redirectToTmpaRelogin() {
+  if (typeof window !== 'undefined') {
+    window.location.href = TMPA_RELOGIN_URL;
+  }
+}
+
 export function redirectToSSO() {
   const ACCOUNT_SSO_URL = 'https://account.tmpa.my.id/sso/authorize';
   const CLIENT_ID = 'bluefox-chat';
@@ -1180,8 +1189,8 @@ export default function App() {
           isExchangingRef.current = true;
           sessionStorage.setItem(ticketLockKey, 'processing');
 
-          // Hapus parameter ticket dari URL browser secara diam-diam agar tidak dipanggil ulang
-          const cleanUrl = window.location.origin + window.location.pathname;
+          // Hapus parameter ticket & path /ticket dari URL browser agar tidak dipanggil ulang saat refresh
+          const cleanUrl = window.location.origin + '/';
           window.history.replaceState({}, document.title, cleanUrl);
 
           // Ada tiket -> Tukarkan via Edge Function exchange-sso-ticket
@@ -1231,22 +1240,33 @@ export default function App() {
               localStorage.setItem('tmpa_user_profile', JSON.stringify(edgeData.user_profile));
             }
 
-            // Jika belum terambil, coba ambil dari current session
+            // Jika belum terambil, coba ambil dari current session atau payload user dari Edge Function
             if (!activeUser) {
-              const { data: { user } } = await supabase.auth.getUser();
-              activeUser = user;
+              const { data: { user: fetchedUser } } = await supabase.auth.getUser();
+              activeUser = fetchedUser || edgeData?.user || edgeData?.user_profile || null;
             }
 
             if (activeUser) {
+              hadActiveSessionRef.current = true;
+              setSessionLostModal({ isOpen: false, reason: 'session_lost' });
               setUser(activeUser);
+              try {
+                localStorage.setItem('tmpa_user_profile', JSON.stringify({
+                  id: activeUser.id,
+                  email: activeUser.email,
+                  user_metadata: activeUser.user_metadata,
+                  name: activeUser.user_metadata?.full_name || activeUser.name || activeUser.email?.split('@')[0]
+                }));
+              } catch {}
 
               // Buat 1 ID unik untuk user itu yang disimpan di local bernama "tmpa_device_id"
               // dan simpan akun ke daftar akun lokal
+              const { data: currentSessData } = await supabase.auth.getSession();
               registerAccountDeviceSession(
                 activeUser,
                 {
-                  access_token: edgeData?.session?.access_token,
-                  refresh_token: edgeData?.session?.refresh_token
+                  access_token: edgeData?.session?.access_token || currentSessData?.session?.access_token,
+                  refresh_token: edgeData?.session?.refresh_token || currentSessData?.session?.refresh_token
                 },
                 userTier
               );
@@ -1284,7 +1304,7 @@ export default function App() {
               setSyncStatus('Selesai! Membuka ruang chat...');
               setAppState('chat');
 
-              // Bersihkan URL dari parameter ?ticket=... agar tampil cantik di browser
+              // Bersihkan URL dari parameter ?ticket=... agar tampil bersih di browser
               window.history.replaceState({}, document.title, cleanUrl);
               return;
             } else {
@@ -1294,7 +1314,11 @@ export default function App() {
             console.error("Gagal melakukan exchange tiket SSO di Bluefox:", ticketErr);
             sessionStorage.removeItem(ticketLockKey);
             isExchangingRef.current = false;
-            setErrorState(`[Bluefox Login] ${ticketErr.message || 'Tiket SSO tidak valid'}`);
+            setErrorState(
+              isUserAdmin()
+                ? `[Bluefox Login / Supabase] ${ticketErr.message || 'Tiket SSO tidak valid'}`
+                : 'Verifikasi login belum berhasil. Silakan login kembali ke TMPA.'
+            );
             setAppState('landing');
             return;
           } finally {
@@ -1440,11 +1464,22 @@ export default function App() {
           }
         }
 
-        // 4. Coba cari sesi lokal Supabase
+        // 4. Coba cari sesi lokal Supabase (dan refresh jika mendekati kedaluwarsa)
         try {
           const { data: { session }, error } = await supabase.auth.getSession();
           if (!error && session && session.user) {
+            hadActiveSessionRef.current = true;
+            setSessionLostModal({ isOpen: false, reason: 'session_lost' });
             setUser(session.user);
+            setAppState('chat');
+            return;
+          }
+          // Coba refreshSession atau pulihkan dari akun tersimpan jika ada token
+          const { data: refreshed } = await supabase.auth.refreshSession();
+          if (refreshed?.session?.user) {
+            hadActiveSessionRef.current = true;
+            setSessionLostModal({ isOpen: false, reason: 'session_lost' });
+            setUser(refreshed.session.user);
             setAppState('chat');
             return;
           }
@@ -1452,8 +1487,53 @@ export default function App() {
           console.warn("Gagal mendapatkan sesi lokal:", localSessErr);
         }
 
+        // 4b. Coba pulihkan sesi dari akun tersimpan (tmpa_selected_account / tmpa_saved_accounts) yang punya token aktif
+        try {
+          const selectedRaw = localStorage.getItem('tmpa_selected_account');
+          const savedRaw = localStorage.getItem('tmpa_saved_accounts');
+          const candidates: Array<{ accessToken?: string; refreshToken?: string }> = [];
+          if (selectedRaw) {
+            const parsedSel = JSON.parse(selectedRaw);
+            if (parsedSel?.access_token) {
+              candidates.push({
+                accessToken: parsedSel.access_token,
+                refreshToken: parsedSel.refresh_token || '',
+              });
+            }
+          }
+          if (savedRaw) {
+            const parsedList = JSON.parse(savedRaw);
+            if (Array.isArray(parsedList)) {
+              for (const acc of parsedList) {
+                if (acc?.accessToken) {
+                  candidates.push({
+                    accessToken: acc.accessToken,
+                    refreshToken: acc.refreshToken || '',
+                  });
+                }
+              }
+            }
+          }
+          for (const cand of candidates) {
+            if (!cand.accessToken) continue;
+            const { data: restoredData, error: restoreErr } = await supabase.auth.setSession({
+              access_token: cand.accessToken,
+              refresh_token: cand.refreshToken || cand.accessToken,
+            });
+            if (!restoreErr && restoredData?.user) {
+              hadActiveSessionRef.current = true;
+              setSessionLostModal({ isOpen: false, reason: 'session_lost' });
+              setUser(restoredData.user);
+              setAppState('chat');
+              return;
+            }
+          }
+        } catch (restoreSavedErr) {
+          console.warn("Gagal memulihkan sesi dari akun lokal:", restoreSavedErr);
+        }
+
         // 5. TIDAK ADA SESI: AKUN GUEST DIHAPUS.
-        // Jika sebelumnya pengguna memiliki jejak sesi lokal / akun tersimpan, tampilkan popup tegas untuk login ulang ke account.tmpa.my.id.
+        // Jika sebelumnya pengguna memiliki jejak sesi lokal / akun tersimpan, tampilkan popup login kembali ke TMPA.
         const hasLocalSessions = localStorage.getItem('tmpa_chat_sessions');
         const lastSessionId = localStorage.getItem('tmpa_last_active_session_id');
         const savedProfile = localStorage.getItem('tmpa_user_profile');
@@ -1470,7 +1550,7 @@ export default function App() {
         setUser(null);
         setAppState('landing');
         if (hadPriorSessionTraces) {
-          console.warn("Sesi akun tidak ditemukan atau berakhir. Meminta login ulang ke account.tmpa.my.id.");
+          console.warn("Sesi akun tidak ditemukan atau berakhir. Meminta login kembali ke TMPA.");
           setSessionLostModal({ isOpen: true, reason: 'session_lost' });
         } else {
           console.log("Tidak ada sesi terdeteksi. Menampilkan Landing Page.");
@@ -1491,7 +1571,7 @@ export default function App() {
 
     checkAuthAndCallback();
 
-    // Listener perubahan state auth (mendeteksi hilangnya sesi atau token kedaluwarsa)
+    // Listener perubahan state auth (hanya bereaksi pada SIGNED_OUT nyata, bukan event transien)
     const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
       console.log("🔔 Auth Event terjadi:", event);
       if (session?.user) {
@@ -1499,7 +1579,7 @@ export default function App() {
         setUser(session.user);
         setSessionLostModal({ isOpen: false, reason: 'session_lost' });
         setAppState('chat');
-      } else if (event === 'SIGNED_OUT' || (!session?.user && hadActiveSessionRef.current)) {
+      } else if (event === 'SIGNED_OUT') {
         setUser(null);
         if (isManualLogoutRef.current) {
           setAppState('landing');
@@ -1516,28 +1596,49 @@ export default function App() {
     };
   }, []);
 
-  // Watchdog kehilangan sesi (401 dari Edge Function, focus kembali, atau pengecekan berkala saat berada di ruang chat)
+  // Watchdog kehilangan sesi (hanya jika Supabase Auth benar-benar mengonfirmasi tidak ada sesi)
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
-    const handleSessionLostEvent = () => {
-      if (isManualLogoutRef.current) return;
+    const handleSessionLostEvent = async () => {
+      if (isManualLogoutRef.current || authChecking || isSyncingSSO) return;
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (session?.user) {
+          return;
+        }
+        const { data: { user: activeAuthUser } } = await supabase.auth.getUser();
+        if (activeAuthUser) {
+          return;
+        }
+      } catch {}
       setUser(null);
       setSessionLostModal({ isOpen: true, reason: 'session_lost' });
     };
 
     const verifyActiveSession = async () => {
-      if (authChecking || isSyncingSSO || isManualLogoutRef.current) return;
+      if (authChecking || isSyncingSSO || isManualLogoutRef.current || isLoading) return;
       if (appState !== 'chat' || sharedAccessMode === 'read') return;
       try {
-        const { data: { session }, error } = await supabase.auth.getSession();
-        if (error || !session?.user) {
-          setUser(null);
-          setSessionLostModal({ isOpen: true, reason: 'session_lost' });
+        const { data: { session } } = await supabase.auth.getSession();
+        if (session?.user) return;
+
+        const { data: refreshed } = await supabase.auth.refreshSession();
+        if (refreshed?.session?.user) {
+          setUser(refreshed.session.user);
+          return;
         }
-      } catch {
+
+        const { data: { user: activeAuthUser } } = await supabase.auth.getUser();
+        if (activeAuthUser) {
+          setUser(activeAuthUser);
+          return;
+        }
+
         setUser(null);
         setSessionLostModal({ isOpen: true, reason: 'session_lost' });
+      } catch {
+        // Jangan keluarkan user hanya karena gangguan jaringan sesaat
       }
     };
 
@@ -1552,9 +1653,9 @@ export default function App() {
     window.addEventListener('focus', onVisibilityOrFocus);
     const interval = setInterval(verifyActiveSession, 45000);
 
-    // Jika sedang di ruang chat namun user null dan bukan mode baca publik, langsung munculkan popup tegas
+    // Jika sedang di ruang chat namun user null dan bukan mode baca publik, cek getSession terlebih dahulu sebelum memunculkan popup
     if (appState === 'chat' && !authChecking && !isSyncingSSO && !user && sharedAccessMode !== 'read' && !isManualLogoutRef.current) {
-      setSessionLostModal({ isOpen: true, reason: 'session_lost' });
+      verifyActiveSession();
     }
 
     return () => {
@@ -1563,7 +1664,7 @@ export default function App() {
       window.removeEventListener('focus', onVisibilityOrFocus);
       clearInterval(interval);
     };
-  }, [appState, authChecking, isSyncingSSO, user, sharedAccessMode]);
+  }, [appState, authChecking, isSyncingSSO, user, sharedAccessMode, isLoading]);
 
   useEffect(() => {
     if (user && hasValidConfig) {
@@ -2081,7 +2182,7 @@ export default function App() {
     const hasMedia = mediaList.length > 0;
     if ((!userText && !imageUrl && !hasMedia) || isLoading) return;
 
-    // Wajib memiliki sesi autentikasi aktif (tanpa mode guest)
+    // Wajib memiliki sesi autentikasi aktif (cek user state, session, getUser, atau refreshSession)
     let ensuredUserId = user?.id;
     if (!ensuredUserId) {
       try {
@@ -2089,6 +2190,18 @@ export default function App() {
         if (session?.user) {
           ensuredUserId = session.user.id;
           setUser(session.user);
+        } else {
+          const { data: { user: authUser } } = await supabase.auth.getUser();
+          if (authUser) {
+            ensuredUserId = authUser.id;
+            setUser(authUser);
+          } else {
+            const { data: refreshed } = await supabase.auth.refreshSession();
+            if (refreshed?.session?.user) {
+              ensuredUserId = refreshed.session.user.id;
+              setUser(refreshed.session.user);
+            }
+          }
         }
       } catch {}
     }
@@ -2210,9 +2323,13 @@ export default function App() {
             ? (lang === 'id' 
                 ? `Berikut adalah visual gambar yang berhasil dibuat:\n> **"${rawSubject}"**\n\n*Prompt diperluas:* ${expandedPrompt}`
                 : `Here is the generated image:\n> **"${rawSubject}"**\n\n*Expanded prompt:* ${expandedPrompt}`)
-            : (lang === 'id' 
-                ? `### Kendala Pembuatan Gambar\n\n${imageResult.error || 'Server Neosantara tidak mengembalikan visual gambar yang valid.'}` 
-                : `### Image Generation Issue\n\n${imageResult.error || 'Neosantara server did not return valid image data.'}`),
+            : isAdminBadge
+              ? (lang === 'id' 
+                  ? `### Kendala Pembuatan Gambar\n\n${imageResult.error || 'Server Neosantara / Edge Function tidak mengembalikan visual gambar yang valid.'}` 
+                  : `### Image Generation Issue\n\n${imageResult.error || 'Neosantara / Edge Function did not return valid image data.'}`)
+              : (lang === 'id'
+                  ? `### Pesan Belum Dapat Diproses\n\nMaaf, gambar belum berhasil dibuat saat ini. Silakan coba deskripsi lain atau ulangi beberapa saat lagi.`
+                  : `### Request Could Not Be Processed\n\nSorry, the image could not be created right now. Please try another description or try again shortly.`),
           isGeneratingImage: false,
           generatedImageUrl: imageResult.imageUrl,
           generatedImageUrls: imageResult.imageUrls,
@@ -2247,9 +2364,13 @@ export default function App() {
         const errorAiMessage: Message = {
           id: aiMsgId,
           role: 'model',
-          text: lang === 'id' 
-            ? `### Gagal Menghasilkan Gambar\n\nTerjadi kendala saat menghubungi server image generation.`
-            : `### Image Generation Failed\n\nA connection error occurred while generating the image.`,
+          text: isAdminBadge
+            ? (lang === 'id' 
+                ? `### Kendala Pembuatan Gambar (Supabase / Server)\n\n${err?.message || 'Gagal menghubungi Edge Function image generation.'}`
+                : `### Image Generation Failed (Supabase / Server)\n\n${err?.message || 'Failed to contact image generation Edge Function.'}`)
+            : (lang === 'id' 
+                ? `### Pesan Belum Dapat Diproses\n\nMaaf, pembuatan gambar sedang mengalami kendala sementara. Silakan coba lagi beberapa saat.`
+                : `### Request Could Not Be Processed\n\nSorry, image creation ran into a temporary issue. Please try again shortly.`),
           isGeneratingImage: false,
           generatedImagePrompt: expandedPrompt,
         };
@@ -2658,12 +2779,16 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
       // Ambil UUID user yang sedang login secara dinamis (wajib terautentikasi)
       let activeUserId = user?.id;
       if (!activeUserId) {
+        const { data: sessionData } = await supabase.auth.getSession();
+        activeUserId = sessionData?.session?.user?.id;
+      }
+      if (!activeUserId) {
         const { data: authData } = await supabase.auth.getUser();
         activeUserId = authData?.user?.id;
       }
       if (!activeUserId) {
-        const { data: sessionData } = await supabase.auth.getSession();
-        activeUserId = sessionData?.session?.user?.id;
+        const { data: refreshed } = await supabase.auth.refreshSession();
+        activeUserId = refreshed?.session?.user?.id;
       }
       if (!activeUserId) {
         setIsLoading(false);
@@ -3369,12 +3494,15 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
         }
 
         if (!fallbackHandled) {
-          // Gunakan status error asli dari Edge Function agar pesan error akurat (bukan 405 Method Not Allowed / 404)
+          // Gunakan status & detail error asli dari Supabase Edge Function
           const errorStatus = edgeErr?.status || (isAuthError ? 401 : 500);
           const errorPayload = {
             success: false,
             error: edgeErr?.message || (isAuthError ? "Autentikasi gagal" : "Edge function error"),
-            status: errorStatus
+            status: errorStatus,
+            endpoint: edgeErr?.endpoint,
+            rawResponse: edgeErr?.rawResponse,
+            supabaseData: edgeErr?.data
           };
           response = new Response(JSON.stringify(errorPayload), {
             status: errorStatus,
@@ -3486,76 +3614,115 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
 
       if (isExplicitError) {
         const status = response.status;
-        const rawError = String(result.error || (result.success === false && result.message) || result.rawText || '').trim();
+        const rawError = String(
+          result.error ||
+            result.supabaseData?.error ||
+            result.supabaseData?.message ||
+            (result.success === false && result.message) ||
+            result.rawResponse ||
+            result.rawText ||
+            ''
+        ).trim();
+        const endpointInfo = String(
+          result.endpoint ||
+            (shouldUseProcessMedia
+              ? 'https://jjlanjshpyklqayjzxyy.supabase.co/functions/v1/process-media'
+              : 'https://jjlanjshpyklqayjzxyy.supabase.co/functions/v1/bluefox-processor-')
+        );
         const isId = lang === 'id';
 
-        let errorCategory = isId ? `Status Server AI (HTTP ${status || 'Error'})` : `AI Server Status (HTTP ${status || 'Error'})`;
-        let friendlyReason = '';
-        let suggestion = '';
-
-        if (status === 400 || /bad request|invalid request/i.test(rawError)) {
-          errorCategory = isId ? 'Permintaan Tidak Valid (HTTP 400 Bad Request)' : 'Invalid Request (HTTP 400 Bad Request)';
-          friendlyReason = rawError || (isId ? 'Parameter atau struktur data payload yang dikirimkan ke server tidak sesuai dengan format yang diharapkan.' : 'The payload parameters or data structure sent to the server do not match the expected format.');
-          suggestion = isId ? 'Periksa kelengkapan pesan atau format berkas lampiran yang diunggah.' : 'Check the message content or uploaded attachment format.';
-        } else if (status === 404 || /not found/i.test(rawError)) {
-          errorCategory = isId ? 'Endpoint Tidak Ditemukan (HTTP 404 Not Found)' : 'Endpoint Not Found (HTTP 404 Not Found)';
-          friendlyReason = rawError || (isId ? 'Endpoint fungsi server pemrosesan tidak dapat diakses atau rute belum terdaftar.' : 'The processing server function endpoint cannot be reached or the route is not registered.');
-          suggestion = isId ? 'Pastikan URL fungsi Edge Supabase tepat dan aktif.' : 'Ensure the Supabase Edge function URL is correct and active.';
-        } else if (status === 413 || /payload|too large|request entity|size/i.test(rawError)) {
-          errorCategory = isId ? 'Ukuran Permintaan Terlalu Besar (HTTP 413 Payload Too Large)' : 'Payload Too Large (HTTP 413 Payload Too Large)';
-          friendlyReason = isId ? 'Isi teks berkas atau prompt yang dikirimkan melebihi batas kapasitas transmisi server.' : 'The prompt or file text content exceeds the server transmission limit.';
-          suggestion = isId ? 'Kurangi isi teks berkas lampiran atau unggah potongan teks yang lebih ringkas.' : 'Reduce file attachment text or upload smaller excerpts.';
-        } else if (status === 429 || /rate limit|quota|exceeded|too many/i.test(rawError)) {
-          errorCategory = isId ? 'Batas Permintaan Tercapai (HTTP 429 Rate Limit)' : 'Rate Limit Reached (HTTP 429 Rate Limit)';
-          friendlyReason = isId ? 'Frekuensi penggunaan model AI sementara telah mencapai batas kuota server.' : 'AI model request frequency has reached the server rate limit.';
-          suggestion = isId ? 'Mohon tunggu 1 hingga 2 menit sebelum mencoba mengirimkan pertanyaan kembali.' : 'Please wait 1 to 2 minutes before resubmitting your query.';
-        } else if (status === 401 || status === 403 || /jwt|unauthorized|auth|autentikasi|permission/i.test(rawError)) {
-          errorCategory = isId ? `Sesi Autentikasi Kedaluwarsa (HTTP ${status || 401})` : `Authentication Expired (HTTP ${status || 401})`;
-          friendlyReason = isId ? 'Sesi otentikasi akun Anda telah kedaluwarsa atau belum terverifikasi dengan server Supabase.' : 'Your session authentication has expired or is not verified with the server.';
-          suggestion = isId ? 'Silakan login ulang melalui account.tmpa.my.id untuk memperbarui sesi Anda.' : 'Please re-login via account.tmpa.my.id to renew your account session.';
-          setSessionLostModal({ isOpen: true, reason: 'session_lost' });
-        } else if (status === 502 || /bad gateway/i.test(rawError)) {
-          errorCategory = isId ? 'Gerbang Bermasalah (HTTP 502 Bad Gateway)' : 'Bad Gateway (HTTP 502 Bad Gateway)';
-          friendlyReason = rawError || (isId ? 'Server perantara (Edge/Gateway) menerima respons tidak valid dari model AI upstream.' : 'The gateway/edge server received an invalid upstream AI response.');
-          suggestion = isId ? 'Tunggu beberapa saat atau gunakan model alternatif.' : 'Wait a few moments or try an alternative AI model.';
-        } else if (status === 504 || /timeout|gateway/i.test(rawError)) {
-          errorCategory = isId ? 'Waktu Pemrosesan Habis (HTTP 504 Gateway Timeout)' : 'Gateway Timeout (HTTP 504 Gateway Timeout)';
-          friendlyReason = isId ? 'Server AI membutuhkan waktu pemrosesan lebih lama dari batas respons jaringan.' : 'The AI server took longer to process than the network response window allows.';
-          suggestion = isId ? 'Gunakan berkas dengan teks yang lebih ringkas atau tanyakan hal yang lebih terfokus.' : 'Use shorter text files or ask more focused questions.';
-        } else if (status === 405 || /method not allowed/i.test(rawError)) {
-          errorCategory = isId ? 'Metode Tidak Diizinkan (HTTP 405 Method Not Allowed)' : 'Method Not Allowed (HTTP 405 Method Not Allowed)';
-          friendlyReason = isId ? 'Server perantara atau proksi hosting memblokir transmisi metode HTTP.' : 'The proxy or hosting gateway blocked HTTP transmission.';
-          suggestion = isId ? 'Sistem telah memperbarui rute transmisi otomatis ke Supabase Edge Function.' : 'System has switched transmission directly to Supabase Edge Function.';
-        } else if (/vision|image|unsupported|mime/i.test(rawError)) {
-          errorCategory = isId ? 'Kendala Format Media' : 'Media Format Issue';
-          friendlyReason = isId ? 'Server AI tidak dapat mengenali atau memproses berkas media yang dilampirkan.' : 'The AI server could not recognize the attached media file format.';
-          suggestion = isId ? 'Pastikan gambar berformat WebP, PNG, atau GIF, dan dokumen berupa teks (TXT, MD, JSON, YAML) atau PDF.' : 'Ensure image is WebP, PNG, or GIF, and document is valid text (TXT, MD, PDF).';
-        } else if (status >= 500) {
-          errorCategory = isId ? `Kendala Server Internal (HTTP ${status})` : `Internal Server Error (HTTP ${status})`;
-          friendlyReason = rawError || (isId ? 'Server pemrosesan AI mengalami kendala internal sementara.' : 'AI processing server encountered a temporary internal issue.');
-          suggestion = isId ? 'Tunggu beberapa detik dan coba kirimkan kembali pertanyaan Anda.' : 'Wait a few moments and try sending your prompt again.';
-        } else {
-          errorCategory = isId ? `Kendala Pemrosesan (HTTP ${status || 'Error'})` : `Processing Issue (HTTP ${status || 'Error'})`;
-          friendlyReason = rawError || (isId ? 'Gagal menerima respons yang valid dari server AI.' : 'Failed to receive a valid response from the AI server.');
-          suggestion = isId ? 'Periksa koneksi internet Anda atau coba ajukan kembali pertanyaan.' : 'Check your internet connection or try asking again.';
+        // Jika HTTP 401, pastikan ke Supabase Auth apakah sesi benar-benar berakhir sebelum memunculkan popup login
+        if (status === 401) {
+          try {
+            const { data: { user: activeAuthUser } } = await supabase.auth.getUser();
+            if (!activeAuthUser) {
+              setSessionLostModal({ isOpen: true, reason: 'session_lost' });
+            }
+          } catch {}
         }
 
-        const formattedError = [
-          `### ${errorCategory}`,
-          '',
-          friendlyReason,
-          '',
-          `| Parameter | ${isId ? 'Detail Keterangan' : 'Description'} |`,
-          '| :--- | :--- |',
-          `| **${isId ? 'Status HTTP' : 'HTTP Status'}** | \`${status || 'Error'}\` |`,
-          `| **${isId ? 'Detail Teknis' : 'Technical Details'}** | \`${(rawError || (isId ? 'Tidak ada detail teknis tambahan' : 'No additional technical details')).slice(0, 200)}\` |`,
-          mediaList.length > 0 ? `| **${isId ? 'Berkas Terkait' : 'Associated Files'}** | ${mediaList.map(m => `\`${m.name}\``).join(', ')} |` : '',
-          '',
-          `> **${isId ? 'Saran Solusi:' : 'Suggested Solution:'}**`,
-          `> ${suggestion}`
-        ].filter(Boolean).join('\n');
+        if (isAdminBadge) {
+          let errorCategory = isId ? `Error Supabase / Edge Function (HTTP ${status || 'Error'})` : `Supabase / Edge Function Error (HTTP ${status || 'Error'})`;
+          let friendlyReason = rawError || (isId ? 'Supabase mengembalikan respons error tanpa pesan detail.' : 'Supabase returned an error without details.');
+          let suggestion = isId ? 'Periksa log Edge Function di Dashboard Supabase atau status upstream API.' : 'Check Edge Function logs in Supabase Dashboard or upstream API status.';
 
-        throw new Error(formattedError);
+          if (status === 400 || /bad request|invalid request/i.test(rawError)) {
+            errorCategory = isId ? 'Supabase / Edge HTTP 400 Bad Request' : 'Supabase / Edge HTTP 400 Bad Request';
+          } else if (status === 404 || /not found/i.test(rawError)) {
+            errorCategory = isId ? 'Supabase / Edge HTTP 404 Not Found' : 'Supabase / Edge HTTP 404 Not Found';
+            suggestion = isId ? 'Pastikan nama dan URL Edge Function Supabase sudah ter-deploy dan aktif.' : 'Verify the Supabase Edge Function URL is deployed and active.';
+          } else if (status === 413 || /payload|too large|request entity|size/i.test(rawError)) {
+            errorCategory = isId ? 'Supabase / Edge HTTP 413 Payload Too Large' : 'Supabase / Edge HTTP 413 Payload Too Large';
+          } else if (status === 429 || /rate limit|quota|exceeded|too many/i.test(rawError)) {
+            errorCategory = isId ? 'Supabase / Upstream HTTP 429 Rate Limit' : 'Supabase / Upstream HTTP 429 Rate Limit';
+          } else if (status === 401 || status === 403 || /jwt|unauthorized/i.test(rawError)) {
+            errorCategory = isId ? `Supabase Auth / Edge Error (HTTP ${status || 401})` : `Supabase Auth / Edge Error (HTTP ${status || 401})`;
+          } else if (status === 502 || /bad gateway/i.test(rawError)) {
+            errorCategory = isId ? 'Supabase Edge HTTP 502 Bad Gateway' : 'Supabase Edge HTTP 502 Bad Gateway';
+          } else if (status === 504 || /timeout|gateway/i.test(rawError)) {
+            errorCategory = isId ? 'Supabase Edge HTTP 504 Gateway Timeout' : 'Supabase Edge HTTP 504 Gateway Timeout';
+          } else if (status >= 500) {
+            errorCategory = isId ? `Supabase Internal Error (HTTP ${status})` : `Supabase Internal Error (HTTP ${status})`;
+          }
+
+          const rawJsonDetails = result.rawResponse || (result.supabaseData ? JSON.stringify(result.supabaseData) : rawError);
+          const formattedAdminError = [
+            `### Detail Error: ${errorCategory}`,
+            '',
+            friendlyReason,
+            '',
+            `| Parameter | ${isId ? 'Detail Supabase' : 'Supabase Detail'} |`,
+            '| :--- | :--- |',
+            `| **Endpoint** | \`${endpointInfo}\` |`,
+            `| **${isId ? 'Status HTTP' : 'HTTP Status'}** | \`${status || 'Error'}\` |`,
+            `| **${isId ? 'Respons Mentah Supabase' : 'Raw Supabase Response'}** | \`${String(rawJsonDetails || (isId ? 'Tidak ada respons tambahan' : 'No additional response')).slice(0, 400)}\` |`,
+            mediaList.length > 0 ? `| **${isId ? 'Berkas Terkait' : 'Associated Files'}** | ${mediaList.map(m => `\`${m.name}\``).join(', ')} |` : '',
+            '',
+            `> **${isId ? 'Catatan Developer:' : 'Developer Note:'}**`,
+            `> ${suggestion}`
+          ].filter(Boolean).join('\n');
+
+          throw new Error(formattedAdminError);
+        }
+
+        // Pesan error sederhana dan ramah untuk pengguna biasa (non-badge, tanpa istilah Supabase/HTTP/server teknis)
+        let userFriendlyMessage = isId
+          ? 'Maaf, permintaan Anda belum dapat diproses saat ini. Silakan coba kirim ulang beberapa saat lagi.'
+          : 'Sorry, your request could not be processed right now. Please try again in a moment.';
+
+        if (status === 413 || /payload|too large|request entity|size/i.test(rawError)) {
+          userFriendlyMessage = isId
+            ? 'Ukuran teks atau file yang Anda lampirkan terlalu besar. Coba kurangi ukurannya atau kirim bagian yang lebih ringkas.'
+            : 'The text or file you attached is too large. Please try reducing its size or sending a shorter excerpt.';
+        } else if (status === 429 || /rate limit|quota|exceeded|too many/i.test(rawError)) {
+          userFriendlyMessage = isId
+            ? 'Layanan sedang menerima banyak permintaan. Mohon tunggu sekitar 1 hingga 2 menit lalu coba kirim lagi.'
+            : 'The service is currently busy. Please wait 1 to 2 minutes and try sending again.';
+        } else if (status === 504 || /timeout|gateway/i.test(rawError)) {
+          userFriendlyMessage = isId
+            ? 'Proses membutuhkan waktu lebih lama dari biasanya. Coba ajukan pertanyaan yang lebih singkat atau ulangi sebentar lagi.'
+            : 'Processing took longer than usual. Please try a shorter question or try again shortly.';
+        } else if (/vision|image|unsupported|mime/i.test(rawError)) {
+          userFriendlyMessage = isId
+            ? 'Format file atau gambar yang Anda kirim belum didukung. Pastikan formatnya benar lalu coba kembali.'
+            : 'The uploaded file or image format is not supported. Please check the format and try again.';
+        } else if (status === 400 || /bad request|invalid request/i.test(rawError)) {
+          userFriendlyMessage = isId
+            ? 'Pesan atau lampiran Anda belum dapat dibaca dengan benar. Periksa kembali isinya lalu coba kirim ulang.'
+            : 'Your message or attachment could not be read properly. Please check it and try sending again.';
+        } else if (status === 401 || status === 403) {
+          userFriendlyMessage = isId
+            ? 'Akses sesi Anda perlu disegarkan. Coba kirim ulang pesan Anda, atau login kembali ke TMPA jika kendala masih muncul.'
+            : 'Your session needs a quick refresh. Please try sending again, or log back in to TMPA if the issue persists.';
+        }
+
+        const formattedUserError = [
+          `### ${isId ? 'Pesan Belum Dapat Diproses' : 'Request Could Not Be Processed'}`,
+          '',
+          userFriendlyMessage,
+        ].join('\n');
+
+        throw new Error(formattedUserError);
       }
 
       if (hasValidText) {
@@ -3812,23 +3979,26 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
 
         // Penanganan waktu tunggu timeout
         const isId = lang === 'id';
-        const timeoutMsg = [
-          `### ${isId ? `Waktu Tunggu Pemrosesan Habis (Timeout ${requestTimeoutSec} Detik)` : `Processing Timeout (${requestTimeoutSec}s Timeout)`}`,
-          '',
-          isId 
-            ? `Server AI membutuhkan waktu lebih dari ${requestTimeoutSec} detik untuk memproses permintaan ini sehingga koneksi dihentikan otomatis.`
-            : `The AI server took more than ${requestTimeoutSec} seconds to complete this request and the connection was automatically closed.`,
-          '',
-          `| Parameter | ${isId ? 'Keterangan' : 'Detail'} |`,
-          '| :--- | :--- |',
-          `| **${isId ? 'Batas Waktu' : 'Time Limit'}** | ${requestTimeoutSec} ${isId ? 'Detik' : 'Seconds'} |`,
-          mediaList.length > 0 ? `| **${isId ? 'Berkas Lampiran' : 'Attachment Files'}** | ${mediaList.map(m => `\`${m.name}\``).join(', ')} |` : '',
-          '',
-          `> **${isId ? 'Saran Solusi:' : 'Suggested Solution:'}**`,
-          isId 
-            ? '> - Jika berkas teks atau PDF cukup panjang, coba tanyakan bagian spesifik atau ringkas isi berkas.\n> - Coba kirimkan kembali pertanyaan dengan model AI alternatif.'
-            : '> - If the text file or PDF is long, try asking about specific sections.\n> - Try resubmitting your query using an alternative AI model.'
-        ].filter(Boolean).join('\n');
+        const timeoutMsg = isAdminBadge
+          ? [
+              `### ${isId ? `Waktu Tunggu Supabase Edge Function Habis (Timeout ${requestTimeoutSec} Detik)` : `Supabase Edge Function Timeout (${requestTimeoutSec}s Timeout)`}`,
+              '',
+              isId 
+                ? `Edge Function Supabase membutuhkan waktu lebih dari ${requestTimeoutSec} detik untuk merespons sehingga koneksi dihentikan otomatis.`
+                : `The Supabase Edge Function took more than ${requestTimeoutSec} seconds to respond and the connection was aborted.`,
+              '',
+              `| Parameter | ${isId ? 'Keterangan' : 'Detail'} |`,
+              '| :--- | :--- |',
+              `| **${isId ? 'Batas Waktu' : 'Time Limit'}** | ${requestTimeoutSec} ${isId ? 'Detik' : 'Seconds'} |`,
+              mediaList.length > 0 ? `| **${isId ? 'Berkas Lampiran' : 'Attachment Files'}** | ${mediaList.map(m => `\`${m.name}\``).join(', ')} |` : '',
+            ].filter(Boolean).join('\n')
+          : [
+              `### ${isId ? 'Waktu Tunggu Habis' : 'Request Timed Out'}`,
+              '',
+              isId
+                ? 'Proses membutuhkan waktu lebih lama dari biasanya. Coba kirim pertanyaan yang lebih singkat atau ulangi beberapa saat lagi.'
+                : 'The request took longer than usual. Please try a shorter question or try again in a moment.',
+            ].join('\n');
 
         const errorMessage: Message = {
           id: (Date.now() + 1).toString(),
@@ -3839,33 +4009,44 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
           const filtered = prev.filter(m => m.text.trim() !== '');
           return [...filtered, errorMessage];
         });
-        showToast(isId ? "Waktu tunggu permintaan habis (Timeout)" : "Request timed out");
+        showToast(isId ? "Waktu tunggu habis" : "Request timed out");
         return;
       }
 
       console.error("[FRONTEND CRASH ERROR]:", err);
       const isId = lang === 'id';
-      const rawErrMsg = String(err?.message || (isId ? "Gagal memproses pesan dari Edge Function." : "Failed to process message from Edge Function.")).trim();
+      const rawErrMsg = String(err?.message || (isId ? "Gagal memproses pesan dari Supabase Edge Function." : "Failed to process message from Supabase Edge Function.")).trim();
       const isAlreadyFormatted = rawErrMsg.includes('### ') || rawErrMsg.includes('| :--- |');
 
-      const fullDisplay = isAlreadyFormatted ? rawErrMsg : [
-        `### ${isId ? 'Kendala Komunikasi Server' : 'Server Communication Issue'}`,
-        '',
-        rawErrMsg.includes('Failed to fetch') 
-          ? (isId 
-              ? 'Gagal menghubungi server AI. Kemungkinan koneksi internet Anda terputus atau server tidak dapat dijangkau.'
-              : 'Failed to reach AI server. Your connection might be offline or the server is temporarily unreachable.')
-          : rawErrMsg,
-        '',
-        mediaList.length > 0 ? `| Parameter | ${isId ? 'Keterangan' : 'Detail'} |\n| :--- |\n| **${isId ? 'Berkas Terkait' : 'Associated Files'}** | ${mediaList.map(m => `\`${m.name}\``).join(', ')} |\n` : '',
-        `> **${isId ? 'Saran Solusi:' : 'Suggested Solution:'}**`,
-        isId 
-          ? '> Periksa koneksi internet Anda atau muat ulang halaman jika masalah terus berlanjut.'
-          : '> Check your internet connection or refresh the page if the issue persists.'
-      ].filter(Boolean).join('\n');
+      const fullDisplay = isAlreadyFormatted
+        ? rawErrMsg
+        : isAdminBadge
+          ? [
+              `### ${isId ? 'Detail Error Supabase / Jaringan' : 'Supabase / Network Error Details'}`,
+              '',
+              rawErrMsg,
+              '',
+              `| Parameter | ${isId ? 'Detail Supabase' : 'Supabase Detail'} |`,
+              '| :--- | :--- |',
+              err?.endpoint ? `| **Endpoint** | \`${err.endpoint}\` |` : '',
+              err?.status ? `| **Status HTTP** | \`${err.status}\` |` : '',
+              err?.rawResponse ? `| **Respons Mentah Supabase** | \`${String(err.rawResponse).slice(0, 400)}\` |` : '',
+              mediaList.length > 0 ? `| **${isId ? 'Berkas Terkait' : 'Associated Files'}** | ${mediaList.map(m => `\`${m.name}\``).join(', ')} |` : '',
+            ].filter(Boolean).join('\n')
+          : [
+              `### ${rawErrMsg.includes('Failed to fetch') ? (isId ? 'Koneksi Terganggu' : 'Connection Interrupted') : (isId ? 'Pesan Belum Dapat Diproses' : 'Request Could Not Be Processed')}`,
+              '',
+              rawErrMsg.includes('Failed to fetch')
+                ? (isId
+                    ? 'Tidak dapat terhubung ke layanan. Periksa koneksi internet Anda lalu coba kirim ulang.'
+                    : 'Unable to connect right now. Please check your internet connection and try again.')
+                : (isId
+                    ? 'Maaf, terjadi gangguan sementara saat memproses permintaan Anda. Silakan coba kirim ulang sebentar lagi.'
+                    : 'Sorry, a temporary issue occurred while processing your request. Please try sending again shortly.'),
+            ].join('\n');
 
       setErrorState(rawErrMsg);
-      showToast(isId ? "Terjadi kendala pemrosesan" : "Processing error occurred");
+      showToast(isId ? "Terjadi kendala saat mengirim pesan" : "Could not send message");
 
       const errorMessage: Message = {
         id: (Date.now() + 1).toString(),
@@ -4017,7 +4198,18 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
       )}
       
       {!showSplash && !authChecking && !authError && appState === 'login' && (
-        <LoginPage onLoginSuccess={() => setAppState('chat')} onBack={() => setAppState('landing')} />
+        <LoginPage
+          onLoginSuccess={async () => {
+            try {
+              const { data: { session } } = await supabase.auth.getSession();
+              if (session?.user) {
+                setUser(session.user);
+              }
+            } catch {}
+            setAppState('chat');
+          }}
+          onBack={() => setAppState('landing')}
+        />
       )}
       
       {!showSplash && !authChecking && !authError && appState === 'chat' && (
@@ -4257,6 +4449,7 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
               <ChatMessage 
                 key={msg.id} 
                 message={msg} 
+                isAdminBadge={isAdminBadge}
                 onEdit={handleEditMessage} 
                 onRetry={handleRetryMessage}
                 onStop={isLoading ? stopGeneration : undefined} 
@@ -5785,7 +5978,7 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
       <SessionExpiredModal
         isOpen={sessionLostModal.isOpen}
         reason={sessionLostModal.reason}
-        onRelogin={() => redirectToSSO()}
+        onRelogin={() => redirectToTmpaRelogin()}
         onBackToLanding={() => {
           setSessionLostModal({ isOpen: false, reason: 'session_lost' });
           setUser(null);
