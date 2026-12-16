@@ -8,8 +8,12 @@ import { TriggerCommandModal } from './TriggerCommandModal';
 import { filterTriggerCommands, TRIGGER_COMMANDS, TriggerCommand } from '../lib/commands';
 import { McpCommandModal } from './McpCommandModal';
 import { MCP_COMMANDS, McpToolCommand, callFunctionCallingEdge } from '../lib/mcpTools';
-import { prepareFilePayload, processAndCompressImage, processVisionImage } from '../lib/imageCompressor';
-import { extractTextFromPdf, convertPdfToJpgSlides } from '../lib/pdfReader';
+import { getEnv } from '../lib/env';
+import {
+  compressImageFileToJpg,
+  processVideoForBluefox,
+  processPdfForBluefox,
+} from '../lib/mediaProcessor';
 import { MOTION_PRESETS, MOTION_MODELS, formatMotionModelName } from '../lib/motion';
 import { getAppStyle, AppStyle } from '../lib/styleManager';
 import { startRecording, stopAndSendRecording, cancelRecording, attachAudioVolumeListener, stopAudioVolumeListener } from '../lib/voiceRecorder';
@@ -18,7 +22,6 @@ import { MediaExtractProgressModal } from './MediaExtractProgressModal';
 import {
   detectVideoOrAudioKind,
   readMediaDuration,
-  extractVideoToAttachment,
   extractAudioToAttachment,
   MAX_VIDEO_DURATION_SECONDS,
   MAX_AUDIO_DURATION_SECONDS,
@@ -508,9 +511,9 @@ export function ChatInput({
             // Langsung jalankan ekstraksi & tahan popup sampai Whisper selesai
             setExtractProgress({
               isOpen: true,
-              progress: 3,
-              status: avKind === 'video' ? 'Memulai ekstraksi video...' : 'Memulai pemrosesan audio...',
-              subStatus: 'Menyiapkan proses di perangkat',
+              progress: 8,
+              status: avKind === 'video' ? 'Mengambil 2 frame awal video...' : 'Memulai pemrosesan audio...',
+              subStatus: avKind === 'video' ? 'Kompresi JPG < 200 KB & transkrip Whisper' : 'Menyiapkan proses di perangkat',
               fileName: file.name,
               audioTimeline: undefined,
             });
@@ -524,38 +527,61 @@ export function ChatInput({
               },
             };
 
-            const extractedAttachment =
-              avKind === 'video'
-                ? await extractVideoToAttachment(
-                    file,
-                    duration,
-                    (pct, st, sub) => {
-                      setExtractProgress((prev) => ({
-                        ...prev,
-                        isOpen: true,
-                        progress: pct,
-                        status: st,
-                        subStatus: sub,
-                        fileName: file.name,
-                      }));
-                    },
-                    extractCallbacks
-                  )
-                : await extractAudioToAttachment(
-                    file,
-                    duration,
-                    (pct, st, sub) => {
-                      setExtractProgress((prev) => ({
-                        ...prev,
-                        isOpen: true,
-                        progress: pct,
-                        status: st,
-                        subStatus: sub,
-                        fileName: file.name,
-                      }));
-                    },
-                    extractCallbacks
-                  );
+            let extractedAttachment: MediaAttachment;
+
+            if (avKind === 'video') {
+              const videoUrl = URL.createObjectURL(file);
+              const whisperApiKey = getEnv('VITE_NEOSANTARA_API_KEY', '');
+              const videoData = await processVideoForBluefox({
+                videoFile: file,
+                whisperApiKey,
+                onStatus: (statusText, progressPercent) => {
+                  setExtractProgress((prev) => ({
+                    ...prev,
+                    isOpen: true,
+                    progress: progressPercent ?? prev.progress,
+                    status: statusText,
+                    subStatus: '2 frame awal JPG (< 200 KB) & Whisper',
+                    fileName: file.name,
+                  }));
+                },
+              });
+
+              extractedAttachment = {
+                id: `video-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`,
+                url: videoUrl,
+                type: 'video',
+                mediaType: 'video',
+                name: file.name,
+                size: file.size,
+                duration,
+                extractedFrames: videoData.frames.map((frame, idx) => ({
+                  detik: frame.second ?? idx,
+                  timestamp: `00:${String(frame.second ?? idx).padStart(2, '0')}`,
+                  nama_file_gambar: frame.file_name,
+                  ukuran_kb: frame.size_kb,
+                  dataUrl: frame.base64,
+                })),
+                transcriptionText: videoData.transcript || undefined,
+                transcriptionStatus: videoData.transcript ? 'done' : 'skipped',
+              };
+            } else {
+              extractedAttachment = await extractAudioToAttachment(
+                file,
+                duration,
+                (pct, st, sub) => {
+                  setExtractProgress((prev) => ({
+                    ...prev,
+                    isOpen: true,
+                    progress: pct,
+                    status: st,
+                    subStatus: sub,
+                    fileName: file.name,
+                  }));
+                },
+                extractCallbacks
+              );
+            }
 
             // Untuk Video maupun Audio: teks dari Whisper langsung ditaruh di input prompt
             if (extractedAttachment.transcriptionText) {
@@ -566,7 +592,7 @@ export function ChatInput({
               });
               setActionToast(
                 avKind === 'video'
-                  ? `Teks Whisper segmen YES AUDIO (${extractedAttachment.yesAudioCount ?? 0}s) & ${extractedAttachment.extractedFrames?.length || 0} gambar frame dilampirkan.`
+                  ? `Transkrip Whisper & ${extractedAttachment.extractedFrames?.length || 0} frame JPG (< 200 KB) dilampirkan.`
                   : `Transkrip Whisper dari "${file.name}" dimasukkan ke kolom prompt.`
               );
               setTimeout(() => setActionToast(null), 4500);
@@ -584,19 +610,21 @@ export function ChatInput({
               setTimeout(() => setActionToast(null), 4500);
             }
 
-            // Lampirkan video/audio + seluruh gambar frame video tanpa batas jumlah
+            // Lampirkan video/audio + 2 frame gambar video JPG (< 200 KB)
             newAttachments.push(extractedAttachment);
             if (avKind === 'video' && extractedAttachment.extractedFrames && extractedAttachment.extractedFrames.length > 0) {
               const videoBaseId = extractedAttachment.id || `video-${Date.now()}`;
-              for (const frame of extractedAttachment.extractedFrames) {
+              extractedAttachment.extractedFrames.forEach((frame, idx) => {
                 newAttachments.push({
-                  id: `video-frame-${videoBaseId}-${frame.detik}`,
+                  id: `video-frame-${videoBaseId}-${idx}`,
                   url: frame.dataUrl,
                   type: 'image',
+                  mediaType: 'video',
                   name: `${frame.nama_file_gambar} (${frame.timestamp})`,
                   size: Math.round(frame.ukuran_kb * 1024),
+                  sizeKb: frame.ukuran_kb,
                 });
-              }
+              });
             }
           } catch (avErr: any) {
             setErrorModal({
@@ -620,58 +648,87 @@ export function ChatInput({
           setErrorModal({
             isOpen: true,
             title: "Format File Tidak Didukung",
-            message: `File "${file.name}" ditolak. Format yang diizinkan:\n• Video (maks. 2 menit) & Audio (maks. 3 menit)\n• Gambar: WebP, PNG, GIF, JPG\n• Dokumen: PDF (hingga 20 slide), TXT, MD\n• Data: JSON, YAML, YML\n• Kode: Semua format file kode program (.js, .ts, .py, .java, .cpp, .html, .css, .sql, dll)`,
+            message: `File "${file.name}" ditolak. Format yang diizinkan:\n• Video (maks. 2 menit) & Audio (maks. 3 menit)\n• Gambar: WebP, PNG, GIF, JPG\n• Dokumen: PDF, TXT, MD\n• Data: JSON, YAML, YML\n• Kode: Semua format file kode program (.js, .ts, .py, .java, .cpp, .html, .css, .sql, dll)`,
             fileName: file.name
           });
           continue;
         }
 
-        // 1. Pemrosesan PDF: Otomatis dikonversi per slide menjadi gambar JPG (maksimal 20 slide)
+        // 1. Pemrosesan PDF: Ambil teks utuh (pdfjs-dist) & render maksimal 2 halaman pertama ke JPG < 200 KB
         if (isPdf) {
           try {
-            const remainingQuota = Math.max(1, 20 - (attachedMediaList.length + newAttachments.length));
-            const slides = await convertPdfToJpgSlides(file, Math.min(20, remainingQuota));
+            setExtractProgress({
+              isOpen: true,
+              progress: 15,
+              status: 'Membaca dokumen PDF...',
+              subStatus: 'Ekstrak teks & render 2 halaman awal (< 200 KB)',
+              fileName: file.name,
+              audioTimeline: undefined,
+            });
 
-            if (slides.length > 0) {
-              for (const slide of slides) {
+            const pdfData = await processPdfForBluefox({
+              pdfFile: file,
+              onStatus: (statusText, progressPercent) => {
+                setExtractProgress((prev) => ({
+                  ...prev,
+                  isOpen: true,
+                  progress: progressPercent ?? prev.progress,
+                  status: statusText,
+                  subStatus: 'Ekstrak teks & 2 halaman JPG < 200 KB',
+                  fileName: file.name,
+                }));
+              },
+            });
+
+            if (pdfData.frames.length > 0) {
+              pdfData.frames.forEach((frame, idx) => {
+                const pageNum = frame.page ?? idx + 1;
                 newAttachments.push({
-                  id: `pdf-slide-${Date.now()}-${slide.pageNumber}-${Math.random().toString(36).substring(2, 7)}`,
-                  url: slide.dataUrl,
+                  id: `pdf-slide-${Date.now()}-${pageNum}-${Math.random().toString(36).substring(2, 7)}`,
+                  url: frame.base64,
                   type: 'image',
-                  name: slide.name,
-                  size: slide.size,
-                  textContent: slide.text ? `[Isi Slide ${slide.pageNumber}/${slide.totalPages}]: ${slide.text}` : undefined,
-                  pageCount: slide.totalPages,
+                  mediaType: 'pdf',
+                  name: `${pdfData.pdf_name.replace(/\.pdf$/i, '')} (Halaman ${pageNum} dari ${pdfData.total_pages}).jpg`,
+                  size: Math.round(frame.size_kb * 1024),
+                  sizeKb: frame.size_kb,
+                  pageCount: pdfData.total_pages,
+                  pageNumber: pageNum,
+                  pdfName: pdfData.pdf_name,
+                  pdfText: idx === 0 ? pdfData.pdf_text : undefined,
                 });
-              }
-            } else {
-              // Cadangan jika canvas render kosong
-              const extracted = await extractTextFromPdf(file);
-              const dataUrl = await new Promise<string>((resolve, reject) => {
-                const reader = new FileReader();
-                reader.onload = () => resolve(reader.result as string);
-                reader.onerror = reject;
-                reader.readAsDataURL(file);
               });
+            } else {
               newAttachments.push({
                 id: fileId,
-                url: dataUrl,
+                url: '',
                 type: 'document',
-                name: file.name,
+                mediaType: 'pdf',
+                name: pdfData.pdf_name,
                 size: file.size,
-                textContent: extracted.text || `[Dokumen PDF: ${file.name}]`,
-                pageCount: extracted.numPages,
+                pdfName: pdfData.pdf_name,
+                pdfText: pdfData.pdf_text,
+                textContent: pdfData.pdf_text || `[Dokumen PDF: ${pdfData.pdf_name}]`,
+                pageCount: pdfData.total_pages,
               });
             }
+
+            setActionToast(
+              pdfData.pdf_text.trim()
+                ? `PDF "${file.name}" siap (${pdfData.total_pages} hal, ${pdfData.frames.length} gambar < 200 KB).`
+                : `PDF scan "${file.name}" siap (${pdfData.frames.length} gambar halaman awal untuk Vision).`
+            );
+            setTimeout(() => setActionToast(null), 4000);
           } catch (err: any) {
-            console.warn("Gagal konversi slide PDF ke JPG:", err);
+            console.warn("Gagal memproses file PDF:", err);
             setErrorModal({
               isOpen: true,
               title: "Gagal Membaca File PDF",
-              message: `File PDF "${file.name}" tidak dapat dikonversi menjadi slide JPG. Pastikan file valid dan tidak dikunci sandi.`,
+              message: `File PDF "${file.name}" tidak dapat diproses. Pastikan file valid dan tidak dikunci sandi.`,
               fileName: file.name
             });
             continue;
+          } finally {
+            setExtractProgress({ isOpen: false, progress: 0, status: '', audioTimeline: undefined });
           }
         }
         // 2. Pemrosesan File TXT & MD: Dikonversi langsung ke teks di input prompt (TANPA VISION)
@@ -840,17 +897,18 @@ export function ChatInput({
             continue;
           }
         }
-        // 3. Pemrosesan Gambar Vision (PNG otomatis konversi ke JPG, GIF ambil frame 1 ke JPG, WEBP & JPG didukung)
+        // 3. Pemrosesan Gambar Vision (Kompresi otomatis ke JPG < 200 KB)
         else if (isImage) {
           try {
-            const processed = await processVisionImage(file);
+            const compressed = await compressImageFileToJpg(file, newAttachments.length);
             newAttachments.push({
               id: fileId,
-              url: processed.dataUrl,
+              url: compressed.base64,
               type: 'image',
-              name: processed.name, // Jika PNG otomatis menjadi .jpg
-              size: processed.size,
-              textContent: processed.convertedNote ? `[${processed.convertedNote}]` : undefined,
+              mediaType: 'image',
+              name: compressed.file_name,
+              size: Math.round(compressed.size_kb * 1024),
+              sizeKb: compressed.size_kb,
             });
           } catch (err: any) {
             setErrorModal({

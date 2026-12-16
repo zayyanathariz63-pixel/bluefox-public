@@ -1,5 +1,6 @@
 export interface ExtractedFrameData {
   detik: number;
+  page?: number;
   timestamp: string;
   nama_file_gambar: string;
   ukuran_kb: number;
@@ -20,6 +21,11 @@ export interface MediaAttachment {
   type: 'image' | 'video' | 'audio' | 'document' | 'file';
   name: string;
   size?: number;
+  sizeKb?: number;
+  mediaType?: 'image' | 'video' | 'pdf' | 'audio';
+  pdfName?: string;
+  pdfText?: string;
+  pageNumber?: number;
   duration?: number;
   textContent?: string;
   pageCount?: number;

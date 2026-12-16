@@ -2833,10 +2833,15 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
         collectedImageUrls.push(imageUrl);
       }
 
+      const pdfAttachments = mediaList.filter(
+        m => m.mediaType === 'pdf' || Boolean(m.pdfName) || Boolean(m.pdfText)
+      );
+      const isPdfBatch = pdfAttachments.length > 0;
+      const isVideoBatch = mediaBundles.some(m => m.type === 'video');
       const onlyImageUrl = collectedImageUrls.length > 0 ? collectedImageUrls[0] : null;
       const hasRealImage = collectedImageUrls.length > 0;
       const shouldUseProcessMedia = Boolean(
-        hasRealImage || mediaBundles.some(m => m.type === 'video')
+        hasRealImage || isVideoBatch || isPdfBatch
       );
       requestTimeoutSec = isMotionReq ? 600 : (shouldUseProcessMedia ? 150 : 80);
 
@@ -3101,12 +3106,12 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
       if (primaryMediaBundle) {
         promptForMedia = effectiveAiPrompt.trim() || (
           primaryMediaBundle.type === 'video'
-            ? 'Tolong jelaskan dan analisis video berdasarkan seluruh frame gambar yang dilampirkan serta hasil transkripsi audio berikut.'
+            ? 'Ringkas video ini dan jelaskan kelanjutannya berdasarkan transkrip.'
             : 'Tolong jelaskan dan analisis berkas audio ini berdasarkan transkripsi berikut.'
         );
       }
 
-      // Ekstrak teks dari lampiran file multi-format (TXT, MD, JSON, YAML, PDF, kode sumber)
+      // Ekstrak teks dari lampiran file multi-format (TXT, MD, JSON, YAML, kode sumber)
       const docTexts = mediaList
         .filter(m => m.textContent && m.textContent.trim().length > 0)
         .map(m => `\n\n--- [Isi Berkas Lampiran: ${m.name}${m.pageCount ? ` (${m.pageCount} Halaman)` : ''}] ---\n${m.textContent}\n--- [Akhir Berkas: ${m.name}] ---`)
@@ -3125,24 +3130,24 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
 
         const specialMediaPrompt = [
           '[ANALISIS MEDIA LANGSUNG - MODEL VISION AGNES & TRANSKRIP WHISPER]',
-          `Pengguna melampirkan ${primaryMediaBundle.type === 'video' ? `video dengan ${frameCount} frame gambar JPG 1 FPS langsung ke model Vision` : 'berkas audio'}.`,
+          `Pengguna melampirkan ${primaryMediaBundle.type === 'video' ? `video dengan ${frameCount} frame gambar JPG langsung ke model Vision` : 'berkas audio'}.`,
           `- source_file: ${primaryMediaBundle.name}`,
           `- duration_seconds: ${durationSec}`,
           `- total_frames_vision: ${frameCount}`,
-          `- deteksi_audio_per_detik: ${yesCount} detik YES AUDIO, ${noCount} detik NO AUDIO`,
-          '',
           primaryMediaBundle.transcriptionText
             ? `[HASIL TRANSKRIPSI WHISPER (whisper-large-v3-turbo)]\n"""\n${primaryMediaBundle.transcriptionText}\n"""`
-            : '[HASIL TRANSKRIPSI WHISPER]: Tidak ada ucapan/suara yang tertranskripsi atau audio berstatus NO AUDIO.',
-          '',
-          '[TIMELINE STATUS AUDIO PER DETIK]',
-          timelineLines,
+            : '[HASIL TRANSKRIPSI WHISPER]: Tidak ada ucapan/suara yang tertranskripsi.',
+          ...(timelineList.length > 0
+            ? [`- deteksi_audio_per_detik: ${yesCount} detik YES AUDIO, ${noCount} detik NO AUDIO`, '', '[TIMELINE STATUS AUDIO PER DETIK]', timelineLines]
+            : []),
           '',
           `Instruksi / Prompt Pengguna:`,
           promptForMedia,
         ].join('\n');
 
         promptToSend = `${specialMediaPrompt}${docTexts ? `\n${docTexts}` : ''}`;
+      } else if (isPdfBatch) {
+        promptToSend = effectiveAiPrompt.trim() || 'Ringkas isi dokumen PDF ini secara lengkap.';
       } else if (docTexts) {
         if (effectiveAiPrompt.trim()) {
           promptToSend = `${effectiveAiPrompt}\n\n${docTexts}`;
@@ -3151,9 +3156,9 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
           promptToSend = `Berikut adalah berkas lampiran (${fileNames}) yang saya unggah:\n${docTexts}\n\nTolong baca, telaah, dan berikan analisis atau ringkasan lengkap dari isi berkas di atas.`;
         }
       } else if (!promptToSend.trim() && onlyImageUrl) {
-        promptToSend = "Tolong jelaskan dan analisis gambar ini secara detail.";
+        promptToSend = 'Deskripsikan gambar ini.';
       } else if (!promptToSend.trim()) {
-        promptToSend = "Halo";
+        promptToSend = 'Halo';
       }
 
       // Siapkan riwayat pesan sebelumnya untuk konteks backend
@@ -3307,6 +3312,7 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
       if (primaryMediaBundle) {
         chatPayload.user_prompt = promptForMedia;
         chatPayload.media_type = primaryMediaBundle.type;
+        chatPayload.transcript = primaryMediaBundle.transcriptionText || '';
         chatPayload.transcription_text = primaryMediaBundle.transcriptionText || null;
         chatPayload.audio_timeline = primaryMediaBundle.audioTimeline || [];
         chatPayload.total_frames = collectedImageUrls.length || primaryMediaBundle.extractedFrames?.length || 0;
@@ -3316,10 +3322,12 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
 
       if (shouldUseProcessMedia) {
         const framesPayload: Array<{
-          second: number;
+          second?: number;
+          page?: number;
           file_name: string;
-          base64: string;
           mime_type: string;
+          size_kb?: number;
+          base64: string;
         }> = [];
         const seenFrameData = new Set<string>();
 
@@ -3329,9 +3337,11 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
               seenFrameData.add(frame.dataUrl);
               framesPayload.push({
                 second: frame.detik,
-                file_name: frame.nama_file_gambar || `frame_${String(frame.detik + 1).padStart(4, '0')}.jpg`,
-                base64: frame.dataUrl,
+                ...(frame.page !== undefined ? { page: frame.page } : {}),
+                file_name: frame.nama_file_gambar || `video_frame_${String(framesPayload.length + 1).padStart(2, '0')}.jpg`,
                 mime_type: 'image/jpeg',
+                size_kb: frame.ukuran_kb,
+                base64: frame.dataUrl,
               });
             }
           }
@@ -3341,11 +3351,13 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
           if (img.url && !seenFrameData.has(img.url)) {
             seenFrameData.add(img.url);
             const idx = framesPayload.length;
+            const computedSizeKb = img.sizeKb ?? (img.size ? Number((img.size / 1024).toFixed(1)) : undefined);
             framesPayload.push({
-              second: idx,
-              file_name: img.name || `frame_${String(idx + 1).padStart(4, '0')}.jpg`,
-              base64: img.url,
+              ...(img.pageNumber !== undefined ? { page: img.pageNumber } : { second: idx }),
+              file_name: img.name || `frame_${String(idx + 1).padStart(2, '0')}.jpg`,
               mime_type: 'image/jpeg',
+              ...(computedSizeKb !== undefined ? { size_kb: computedSizeKb } : {}),
+              base64: img.url,
             });
           }
         }
@@ -3356,17 +3368,30 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
             const idx = framesPayload.length;
             framesPayload.push({
               second: idx,
-              file_name: `frame_${String(idx + 1).padStart(4, '0')}.jpg`,
-              base64: rawUrl,
+              file_name: `frame_${String(idx + 1).padStart(2, '0')}.jpg`,
               mime_type: 'image/jpeg',
+              base64: rawUrl,
             });
           }
         }
 
+        chatPayload.session_title = sessionTitle;
         chatPayload.frames = framesPayload;
-        if (!chatPayload.user_prompt) {
-          chatPayload.user_prompt = promptForMedia || promptToSend;
+
+        if (isVideoBatch) {
+          chatPayload.media_type = 'video';
+          chatPayload.transcript = primaryMediaBundle?.transcriptionText || '';
+        } else if (isPdfBatch) {
+          const combinedPdfText = pdfAttachments.map(p => p.pdfText).filter(Boolean).join('\n\n');
+          const primaryPdfName = pdfAttachments.find(p => p.pdfName)?.pdfName || pdfAttachments[0]?.name || 'document.pdf';
+          chatPayload.media_type = 'pdf';
+          chatPayload.pdf_name = primaryPdfName;
+          chatPayload.pdf_text = combinedPdfText;
+        } else {
+          chatPayload.media_type = 'image';
         }
+
+        chatPayload.user_prompt = effectiveAiPrompt.trim() || promptForMedia || promptToSend;
       }
 
       // Panggil Supabase Edge Function:
