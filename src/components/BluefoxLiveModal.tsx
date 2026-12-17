@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ChevronDown,
+  ChevronUp,
   Loader2,
   MessageSquare,
   Mic,
@@ -133,6 +135,78 @@ function formatCallDuration(totalSeconds: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+function cleanEmotionTagsForSpeech(text: string): string {
+  return (text || '')
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/[*#_`~>-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function pickIndonesianSpeechVoice(): SpeechSynthesisVoice | null {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    return null;
+  }
+  const voices = window.speechSynthesis.getVoices();
+  if (!voices || voices.length === 0) return null;
+  const preferred = ['Gadis', 'Ardi', 'Indonesian'];
+  for (const key of preferred) {
+    const match = voices.find(
+      (v) =>
+        v.lang.toLowerCase().startsWith('id') &&
+        v.name.toLowerCase().includes(key.toLowerCase())
+    );
+    if (match) return match;
+  }
+  return voices.find((v) => v.lang.toLowerCase().startsWith('id')) || voices[0] || null;
+}
+
+function speakFallbackWithBrowserTTS(
+  rawText: string,
+  options: {
+    isActive: () => boolean;
+    onSpeakingStart: () => void;
+    onDone: () => void;
+  }
+): boolean {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    return false;
+  }
+  const textToRead = cleanEmotionTagsForSpeech(rawText);
+  if (!textToRead || !options.isActive()) {
+    return false;
+  }
+  window.speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(textToRead);
+  utterance.lang = 'id-ID';
+  utterance.rate = 1;
+  utterance.pitch = 1;
+  const voice = pickIndonesianSpeechVoice();
+  if (voice) {
+    utterance.voice = voice;
+    utterance.lang = voice.lang || 'id-ID';
+  }
+  let finished = false;
+  const safeDone = () => {
+    if (finished) return;
+    finished = true;
+    options.onDone();
+  };
+  utterance.onstart = () => {
+    if (options.isActive()) {
+      options.onSpeakingStart();
+    }
+  };
+  utterance.onend = () => {
+    safeDone();
+  };
+  utterance.onerror = () => {
+    safeDone();
+  };
+  window.speechSynthesis.speak(utterance);
+  return true;
+}
+
 export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
   isOpen,
   onClose,
@@ -147,6 +221,7 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
 }) => {
   const [liveState, setLiveState] = useState<BluefoxLiveState>('IDLE');
   const [processingSubStatus, setProcessingSubStatus] = useState<string>('Memproses...');
+  const [speakingStatusLabel, setSpeakingStatusLabel] = useState<string | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(activeSessionId || null);
   const [dbMessages, setDbMessages] = useState<MessageBluefox[]>([]);
   const [liveTranscriptPreview, setLiveTranscriptPreview] = useState<string>('');
@@ -157,6 +232,7 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
   const [showModelPanel, setShowModelPanel] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [errorDetail, setErrorDetail] = useState<ErrorDetailPayload | null>(null);
+  const [isErrorFullscreen, setIsErrorFullscreen] = useState<boolean>(false);
   const [audioLevel, setAudioLevel] = useState<number>(0);
   const [voiceActive, setVoiceActive] = useState<boolean>(false);
   const [silenceProgress, setSilenceProgress] = useState<number>(0);
@@ -210,6 +286,19 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
     []
   );
 
+  // Muat daftar voice browser agar siap jika fallback TTS 503 dibutuhkan
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const handleVoicesChanged = () => {
+      window.speechSynthesis.getVoices();
+    };
+    window.speechSynthesis.getVoices();
+    window.speechSynthesis.addEventListener('voiceschanged', handleVoicesChanged);
+    return () => {
+      window.speechSynthesis.removeEventListener('voiceschanged', handleVoicesChanged);
+    };
+  }, []);
+
   // Sinkronkan Model Bluefox saat diubah di Settings
   useEffect(() => {
     const syncConfig = () => {
@@ -231,6 +320,7 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
   }, [llmModel]);
 
   const stopAudioPlayback = useCallback(() => {
+    setSpeakingStatusLabel(null);
     const audio = currentAudioRef.current;
     if (audio) {
       audio.onended = null;
@@ -243,6 +333,13 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
         // Abaikan jika browser gagal menghentikan audio
       }
       currentAudioRef.current = null;
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Abaikan
+      }
     }
   }, []);
 
@@ -266,6 +363,19 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
     if (currentAudioRef.current) {
       currentAudioRef.current.muted = isAiAudioMuted;
       currentAudioRef.current.volume = isAiAudioMuted ? 0 : 1;
+    }
+    if (
+      isAiAudioMuted &&
+      liveStateRef.current === 'SPEAKING' &&
+      !currentAudioRef.current &&
+      typeof window !== 'undefined' &&
+      'speechSynthesis' in window
+    ) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Abaikan
+      }
     }
   }, [isAiAudioMuted]);
 
@@ -590,6 +700,8 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
       setDbMessages([]);
       setLiveTranscriptPreview('');
       setLiveResponsePreview('');
+      setIsErrorFullscreen(false);
+      setSpeakingStatusLabel(null);
     }
   }, [isOpen, releaseMediaResources, setLiveStateSync]);
 
@@ -718,8 +830,38 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
         if (!res.ok) {
           if (!isSessionActiveRef.current) return;
           setStructuredError(res.error, res.detail);
-          if (res.detail?.transcript) setLiveTranscriptPreview(res.detail.transcript);
-          if (res.detail?.response_text) setLiveResponsePreview(res.detail.response_text);
+
+          const isTts503 =
+            res.detail?.stage === 'NEOSANTARA_TTS' && Number(res.detail?.status) === 503;
+          const fallbackText = String(
+            res.detail?.response_text || res.data?.response_text || ''
+          ).trim();
+          const transcriptFromErr = String(
+            res.detail?.transcript || res.data?.transcript || ''
+          ).trim();
+
+          if (transcriptFromErr) setLiveTranscriptPreview(transcriptFromErr);
+          if (fallbackText) setLiveResponsePreview(fallbackText);
+
+          if (isTts503 && fallbackText && isSessionActiveRef.current && !isAiAudioMutedRef.current) {
+            setProcessingSubStatus('s3-pro-free 503, beralih ke suara browser...');
+            const started = speakFallbackWithBrowserTTS(fallbackText, {
+              isActive: () => isSessionActiveRef.current && !isAiAudioMutedRef.current,
+              onSpeakingStart: () => {
+                setSpeakingStatusLabel('Bluefox berbicara (Fallback Browser TTS)...');
+                setLiveStateSync('SPEAKING');
+              },
+              onDone: () => {
+                setSpeakingStatusLabel(null);
+                if (isSessionActiveRef.current && !isMutedRef.current) {
+                  startListeningTurnRef.current();
+                } else {
+                  setLiveStateSync('IDLE');
+                }
+              },
+            });
+            if (started) return;
+          }
 
           if (isSessionActiveRef.current && !isMutedRef.current) {
             startListeningTurnRef.current();
@@ -766,6 +908,7 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
           return;
         }
 
+        setSpeakingStatusLabel(null);
         await playEdgeAudioBase64(audioBase64, audioMime, () => {
           if (isSessionActiveRef.current && !isMutedRef.current) {
             startListeningTurnRef.current();
@@ -1232,7 +1375,7 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
       ? processingSubStatus
       : isAiAudioMuted
       ? 'Suara Balasan Dimatikan'
-      : 'Bluefox sedang berbicara...';
+      : speakingStatusLabel || 'Bluefox sedang berbicara...';
 
   return (
     <div
@@ -1379,70 +1522,41 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
         </div>
       )}
 
-      {/* Banner Error (Detail teknis khusus Admin Badge; pesan ramah untuk pengguna umum) */}
-      {(errorMessage || errorDetail) && (
-        <div className="relative z-20 mx-4 sm:mx-auto sm:max-w-xl w-[calc(100%-2rem)] mt-1 px-4 py-3.5 rounded-2xl bg-rose-950/85 border border-rose-500/45 backdrop-blur-xl shadow-xl">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex-1 min-w-0 space-y-1.5">
-              {isAdminBadge && (
-                <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide">
-                  <span className="inline-flex items-center gap-1 rounded-md bg-rose-500/30 border border-rose-400/30 px-2 py-0.5 text-white">
-                    <AlertTriangle size={12} className="text-white" />
-                    <span>HTTP {errorDetail?.status ?? 'ERR'}</span>
-                  </span>
-                  <span className="rounded-md bg-white/10 border border-white/10 px-2 py-0.5 text-white font-mono">
-                    {errorDetail?.stage || 'ERROR'}
-                  </span>
-                  {errorDetail?.saved_to_db && (
-                    <span className="rounded-md bg-emerald-500/20 border border-emerald-400/30 px-2 py-0.5 text-white">
-                      Tersimpan di DB
-                    </span>
-                  )}
-                </div>
-              )}
-
-              <p className="text-xs sm:text-sm font-medium text-white leading-relaxed">
-                {isAdminBadge
-                  ? errorMessage
-                  : errorDetail?.stage === 'MIC_PERMISSION' ||
-                    errorDetail?.stage === 'MIC_UNSUPPORTED' ||
-                    errorDetail?.stage === 'STT_EMPTY' ||
-                    errorDetail?.stage === 'USAGE_LIMIT'
-                  ? errorMessage
-                  : 'Maaf, terjadi gangguan saat memproses suara Anda. Silakan coba lagi.'}
-              </p>
-
-              {isAdminBadge && (errorDetail?.parsed !== undefined || errorDetail?.raw) && (
-                <pre className="mt-2 max-h-32 overflow-auto rounded-xl bg-black/50 border border-white/10 p-2.5 font-mono text-[11px] text-rose-100 whitespace-pre-wrap break-all">
-                  {errorDetail?.parsed !== undefined
-                    ? JSON.stringify(errorDetail.parsed, null, 2)
-                    : errorDetail?.raw}
-                </pre>
-              )}
-
-              {liveState === 'IDLE' && errorDetail?.stage !== 'USAGE_LIMIT' && (
-                <button
-                  type="button"
-                  onClick={handleStartLiveSession}
-                  className="mt-1.5 inline-flex items-center gap-1.5 text-xs font-medium text-white hover:underline cursor-pointer"
-                >
-                  <RotateCcw size={13} className="text-white" />
-                  <span>Coba Lagi</span>
-                </button>
-              )}
+      {/* Notifikasi ramah non-teknis khusus untuk aksi user non-admin (izin mic, ucapan kosong, atau kuota) */}
+      {!isAdminBadge &&
+        (errorMessage || errorDetail) &&
+        (errorDetail?.stage === 'MIC_PERMISSION' ||
+          errorDetail?.stage === 'MIC_UNSUPPORTED' ||
+          errorDetail?.stage === 'STT_EMPTY' ||
+          errorDetail?.stage === 'USAGE_LIMIT') && (
+          <div className="relative z-20 mx-4 sm:mx-auto sm:max-w-md w-[calc(100%-2rem)] mt-1 px-4 py-3 rounded-2xl bg-slate-900/90 border border-white/15 backdrop-blur-xl shadow-xl">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex-1 min-w-0">
+                <p className="text-xs sm:text-sm font-medium text-white leading-relaxed">
+                  {errorMessage}
+                </p>
+                {liveState === 'IDLE' && errorDetail?.stage !== 'USAGE_LIMIT' && (
+                  <button
+                    type="button"
+                    onClick={handleStartLiveSession}
+                    className="mt-1.5 inline-flex items-center gap-1.5 text-xs font-medium text-sky-300 hover:underline cursor-pointer"
+                  >
+                    <RotateCcw size={13} />
+                    <span>Coba Lagi</span>
+                  </button>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={clearError}
+                className="text-white/75 hover:text-white hover:bg-white/10 p-1 rounded-lg cursor-pointer shrink-0"
+                aria-label="Tutup pemberitahuan"
+              >
+                <X size={15} />
+              </button>
             </div>
-
-            <button
-              type="button"
-              onClick={clearError}
-              className="text-white hover:bg-white/10 p-1 rounded-lg cursor-pointer shrink-0"
-              aria-label="Tutup pesan error"
-            >
-              <X size={16} className="text-white" />
-            </button>
           </div>
-        </div>
-      )}
+        )}
 
       {/* Bagian Tengah Utama: Voice Visualizer Orb + Status Ringkas + Transkrip */}
       <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-5 py-3 overflow-hidden">
@@ -1639,8 +1753,8 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
         )}
       </main>
 
-      {/* Bar Kontrol Bagian Bawah (Semua Icon Putih) */}
-      <footer className="relative z-10 pb-6 sm:pb-8 pt-2 px-4 flex flex-col items-center">
+      {/* Bar Kontrol Bagian Bawah (Semua Icon Putih) + Bar Status Kecil Khusus Admin */}
+      <footer className="relative z-10 pb-3 sm:pb-5 pt-2 px-4 flex flex-col items-center gap-3">
         <div className="inline-flex items-center gap-4 sm:gap-5 px-5 py-3 rounded-full bg-white/[0.08] border border-white/15 backdrop-blur-2xl shadow-[0_12px_40px_rgba(0,0,0,0.45)]">
           <button
             type="button"
@@ -1682,7 +1796,187 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
             <PhoneOff size={21} className="text-white" />
           </button>
         </div>
+
+        {/* Bar Panah Kecil di Bawah (Khusus Admin Badge): klik sekali untuk layar penuh melihat error atau status 200 OK */}
+        {isAdminBadge && (
+          <button
+            type="button"
+            onClick={() => setIsErrorFullscreen(true)}
+            className={cn(
+              'inline-flex items-center gap-2 rounded-full border px-3.5 py-1 text-[11px] font-mono backdrop-blur-xl transition-all cursor-pointer active:scale-95',
+              errorMessage || errorDetail
+                ? 'bg-rose-950/85 border-rose-500/50 text-rose-100 hover:bg-rose-900/90 shadow-lg shadow-rose-950/40'
+                : 'bg-white/[0.06] border-white/15 text-emerald-200 hover:bg-white/10'
+            )}
+            aria-label={
+              errorMessage || errorDetail
+                ? 'Buka detail error layar penuh'
+                : 'Buka status koneksi 200 OK layar penuh'
+            }
+          >
+            <span
+              className={cn(
+                'h-1.5 w-1.5 rounded-full shrink-0',
+                errorMessage || errorDetail ? 'bg-rose-400 animate-pulse' : 'bg-emerald-400'
+              )}
+            />
+            <span className="font-semibold">
+              {errorMessage || errorDetail
+                ? `HTTP ${errorDetail?.status ?? 'ERR'} - ${errorDetail?.stage || 'ERROR'}`
+                : '200 OK'}
+            </span>
+            <ChevronUp size={14} className="text-white/80 shrink-0" />
+          </button>
+        )}
       </footer>
+
+      {/* Panel Full-Layar Error & Status (Khusus Admin Badge): klik tanda panah di atas untuk kembali ke bar kecil di bawah */}
+      {isAdminBadge && isErrorFullscreen && (
+        <div
+          className="fixed inset-0 z-[60] flex flex-col bg-slate-950/98 backdrop-blur-2xl text-white"
+          style={{
+            height: '100dvh',
+            paddingTop: 'env(safe-area-inset-top)',
+            paddingBottom: 'env(safe-area-inset-bottom)',
+          }}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Status dan Detail Error Bluefox Live"
+        >
+          <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/10 bg-slate-900/70">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span
+                className={cn(
+                  'h-2.5 w-2.5 rounded-full shrink-0',
+                  errorMessage || errorDetail ? 'bg-rose-400' : 'bg-emerald-400'
+                )}
+              />
+              <span className="text-sm font-semibold truncate">
+                {errorMessage || errorDetail
+                  ? 'Detail Error Bluefox Live'
+                  : 'Status Bluefox Live (200 OK)'}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {(errorMessage || errorDetail) && (
+                <button
+                  type="button"
+                  onClick={clearError}
+                  className="rounded-lg border border-white/15 bg-white/10 hover:bg-white/15 px-2.5 py-1.5 text-xs font-medium text-white cursor-pointer"
+                >
+                  Reset ke 200 OK
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setIsErrorFullscreen(false)}
+                className="min-h-[36px] min-w-[36px] rounded-full border border-white/15 bg-white/10 hover:bg-white/20 flex items-center justify-center text-white cursor-pointer active:scale-95"
+                aria-label="Kecilkan ke bar panah di bawah"
+              >
+                <ChevronDown size={20} className="text-white" />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-4">
+            {!(errorMessage || errorDetail) ? (
+              <div className="max-w-3xl mx-auto rounded-2xl border border-emerald-500/35 bg-emerald-950/35 p-5 space-y-3">
+                <div className="inline-flex items-center gap-2 rounded-md bg-emerald-500/20 border border-emerald-400/30 px-2.5 py-1 text-xs font-mono font-semibold text-emerald-200">
+                  HTTP 200 OK
+                </div>
+                <p className="text-sm text-white leading-relaxed">
+                  Tidak ada error yang tercatat pada sesi ini. Semua respons layanan berada pada kondisi normal (200 OK).
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 text-xs font-mono text-slate-300">
+                  <div className="rounded-xl bg-black/35 border border-white/10 p-3">
+                    <div className="text-slate-400 text-[11px]">Session ID</div>
+                    <div className="mt-0.5 break-all text-white">{sessionId || '-'}</div>
+                  </div>
+                  <div className="rounded-xl bg-black/35 border border-white/10 p-3">
+                    <div className="text-slate-400 text-[11px]">Model Aktif</div>
+                    <div className="mt-0.5 text-white">
+                      {llmModel} / {DEFAULT_BLUEFOX_LIVE_STT_MODEL} / {DEFAULT_BLUEFOX_LIVE_TTS_MODEL}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="max-w-4xl mx-auto space-y-4">
+                <div className="rounded-2xl border border-rose-500/45 bg-rose-950/60 p-5 space-y-3">
+                  <div className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-wide">
+                    <span className="inline-flex items-center gap-1.5 rounded-md bg-rose-500/30 border border-rose-400/30 px-2.5 py-1 text-white">
+                      <AlertTriangle size={13} className="text-white" />
+                      <span>HTTP {errorDetail?.status ?? 'ERR'}</span>
+                    </span>
+                    <span className="rounded-md bg-white/10 border border-white/10 px-2.5 py-1 text-white font-mono">
+                      {errorDetail?.stage || 'ERROR'}
+                    </span>
+                    {errorDetail?.saved_to_db && (
+                      <span className="rounded-md bg-emerald-500/20 border border-emerald-400/30 px-2.5 py-1 text-white">
+                        Tersimpan di DB
+                      </span>
+                    )}
+                    {errorDetail?.timestamp && (
+                      <span className="text-[11px] font-mono font-normal lowercase text-rose-200/80 ml-auto">
+                        {errorDetail.timestamp}
+                      </span>
+                    )}
+                  </div>
+
+                  <p className="text-sm sm:text-base font-medium text-white leading-relaxed">
+                    {errorMessage}
+                  </p>
+
+                  {(errorDetail?.transcript || errorDetail?.response_text) && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 text-xs">
+                      {errorDetail?.transcript && (
+                        <div className="rounded-xl bg-black/35 border border-white/10 p-3">
+                          <div className="text-rose-200/75 font-semibold mb-1">Transkrip</div>
+                          <div className="text-white">{errorDetail.transcript}</div>
+                        </div>
+                      )}
+                      {errorDetail?.response_text && (
+                        <div className="rounded-xl bg-black/35 border border-white/10 p-3">
+                          <div className="text-rose-200/75 font-semibold mb-1">Respons Teks</div>
+                          <div className="text-white">{errorDetail.response_text}</div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {liveState === 'IDLE' && errorDetail?.stage !== 'USAGE_LIMIT' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsErrorFullscreen(false);
+                        handleStartLiveSession();
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 hover:bg-white/25 px-3 py-1.5 text-xs font-medium text-white cursor-pointer"
+                    >
+                      <RotateCcw size={13} className="text-white" />
+                      <span>Coba Lagi</span>
+                    </button>
+                  )}
+                </div>
+
+                {(errorDetail?.parsed !== undefined || errorDetail?.raw) && (
+                  <div className="rounded-2xl border border-white/10 bg-black/60 p-4">
+                    <div className="text-[11px] font-mono uppercase tracking-wider text-slate-400 mb-2">
+                      Payload / Respons Mentah
+                    </div>
+                    <pre className="max-h-[55dvh] overflow-auto font-mono text-xs text-rose-100 whitespace-pre-wrap break-all leading-relaxed">
+                      {errorDetail?.parsed !== undefined
+                        ? JSON.stringify(errorDetail.parsed, null, 2)
+                        : errorDetail?.raw}
+                    </pre>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };
