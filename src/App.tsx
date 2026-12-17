@@ -26,6 +26,8 @@ import { HalloweenEasterEgg, EasterEggType } from './components/HalloweenEasterE
 import { RoleBadgePill } from './components/RoleBadgePill';
 import { BluefoxLiveModal } from './components/BluefoxLiveModal';
 import { SessionExpiredModal } from './components/SessionExpiredModal';
+import { LiveChatInvitePage } from './components/LiveChatInvitePage';
+import { BluefoxLiveChatRoom } from './components/BluefoxLiveChatRoom';
 import { 
   SavedAccount, 
   recordCurrentSession, 
@@ -167,6 +169,29 @@ async function withAuthTimeout<T>(promise: PromiseLike<T>, ms: number, fallback:
 
 export const TMPA_RELOGIN_URL =
   'https://account.tmpa.my.id/account?client_id=bluefox&device_id=11933592-92e8-4000-a2e9-b398d2aba5ca&redirect_uri=https%3A%2F%2Fbluefox.tmpa.my.id%2Fticket';
+
+const TMPA_POST_LOGIN_REDIRECT_KEY = 'tmpa_post_login_redirect';
+
+function parseLiveChatRoute(pathname: string): { mode: 'invite' | 'room'; roomId: string } | null {
+  if (!pathname) return null;
+  const inviteMatch = pathname.match(/^\/invite\/live-chat\/([^/?#]+)/i);
+  if (inviteMatch?.[1]) {
+    try {
+      return { mode: 'invite', roomId: decodeURIComponent(inviteMatch[1]) };
+    } catch {
+      return { mode: 'invite', roomId: inviteMatch[1] };
+    }
+  }
+  const roomMatch = pathname.match(/^\/live-chat\/([^/?#]+)/i);
+  if (roomMatch?.[1]) {
+    try {
+      return { mode: 'room', roomId: decodeURIComponent(roomMatch[1]) };
+    } catch {
+      return { mode: 'room', roomId: roomMatch[1] };
+    }
+  }
+  return null;
+}
 
 export function redirectToTmpaRelogin() {
   if (typeof window !== 'undefined') {
@@ -709,17 +734,30 @@ export default function App() {
         window.location.search.includes('ticket=') ||
         window.location.search.includes('access_token=') ||
         window.location.hash.includes('access_token=') ||
-        window.location.pathname.startsWith('/integrations');
+        window.location.pathname.startsWith('/integrations') ||
+        window.location.pathname.startsWith('/invite/live-chat/') ||
+        window.location.pathname.startsWith('/live-chat/');
       if (hasExistingSession || isSpecialRoute) return false;
     }
     return true;
   });
 
-  const [appState, setAppState] = useState<'landing' | 'login' | 'chat' | 'verify' | 'integrations'>(() => {
+  const [liveChatRoomId, setLiveChatRoomId] = useState<string | null>(() => {
+    if (typeof window !== 'undefined') {
+      return parseLiveChatRoute(window.location.pathname)?.roomId || null;
+    }
+    return null;
+  });
+  const [isCreatingLiveChat, setIsCreatingLiveChat] = useState<boolean>(false);
+
+  const [appState, setAppState] = useState<'landing' | 'login' | 'chat' | 'verify' | 'integrations' | 'live-chat-invite' | 'live-chat-room'>(() => {
     if (typeof window !== 'undefined') {
       const currentPath = window.location.pathname;
       if (currentPath.startsWith('/verify')) return 'verify';
       if (currentPath.startsWith('/settings/integrations') || currentPath.startsWith('/integrations')) return 'integrations';
+      const liveChatRoute = parseLiveChatRoute(currentPath);
+      if (liveChatRoute?.mode === 'invite') return 'live-chat-invite';
+      if (liveChatRoute?.mode === 'room') return 'live-chat-room';
       const isShareRoute = currentPath === '/share' || 
         currentPath.startsWith('/share') ||
         currentPath.startsWith('/share-') || 
@@ -819,7 +857,7 @@ export default function App() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const currentPath = window.location.pathname.toLowerCase();
-    const isDisallowedRoute = /^\/(ticket|verify|media-viewer|api)(\/|$)/.test(currentPath);
+    const isDisallowedRoute = /^\/(ticket|verify|media-viewer|api|invite|live-chat)(\/|$)/.test(currentPath);
 
     let robotsMeta = document.querySelector('meta[name="robots"]') as HTMLMetaElement | null;
     if (!robotsMeta) {
@@ -1236,7 +1274,31 @@ export default function App() {
       setSessionLostModal({ isOpen: false, reason: 'session_lost' });
       setAuthError(null);
       setUser(activeUser);
-      setAppState('chat');
+
+      let resolvedRouteHandled = false;
+      try {
+        const pendingRedirect = localStorage.getItem(TMPA_POST_LOGIN_REDIRECT_KEY);
+        if (pendingRedirect && pendingRedirect.startsWith('/')) {
+          localStorage.removeItem(TMPA_POST_LOGIN_REDIRECT_KEY);
+          const pendingLiveChat = parseLiveChatRoute(pendingRedirect);
+          if (pendingLiveChat) {
+            window.history.replaceState({}, document.title, pendingRedirect);
+            setLiveChatRoomId(pendingLiveChat.roomId);
+            setAppState(pendingLiveChat.mode === 'invite' ? 'live-chat-invite' : 'live-chat-room');
+            resolvedRouteHandled = true;
+          }
+        }
+      } catch {}
+
+      if (!resolvedRouteHandled) {
+        const activeLiveChat = parseLiveChatRoute(window.location.pathname);
+        if (activeLiveChat) {
+          setLiveChatRoomId(activeLiveChat.roomId);
+          setAppState(activeLiveChat.mode === 'invite' ? 'live-chat-invite' : 'live-chat-room');
+        } else {
+          setAppState('chat');
+        }
+      }
 
       try {
         localStorage.setItem('tmpa_user_profile', JSON.stringify({
@@ -1714,6 +1776,23 @@ export default function App() {
           (savedAccountsList && savedAccountsList !== '[]')
         );
 
+        const currentLiveChatRoute = parseLiveChatRoute(window.location.pathname);
+        if (currentLiveChatRoute?.mode === 'invite') {
+          setUser(null);
+          setLiveChatRoomId(currentLiveChatRoute.roomId);
+          setAppState('live-chat-invite');
+          return;
+        }
+        if (currentLiveChatRoute?.mode === 'room') {
+          try {
+            localStorage.setItem(TMPA_POST_LOGIN_REDIRECT_KEY, window.location.pathname);
+          } catch {}
+          setUser(null);
+          setAppState('landing');
+          setSessionLostModal({ isOpen: true, reason: 'login_required' });
+          return;
+        }
+
         setUser(null);
         setAppState('landing');
         if (hadPriorSessionTraces) {
@@ -1725,6 +1804,13 @@ export default function App() {
       } catch (err: any) {
         if (isCancelled) return;
         console.error("Gagal verifikasi sesi utama:", err);
+        const currentLiveChatRoute = parseLiveChatRoute(window.location.pathname);
+        if (currentLiveChatRoute?.mode === 'invite') {
+          setUser(null);
+          setLiveChatRoomId(currentLiveChatRoute.roomId);
+          setAppState('live-chat-invite');
+          return;
+        }
         const hasLocalSessions = localStorage.getItem('tmpa_chat_sessions');
         const lastSessionId = localStorage.getItem('tmpa_last_active_session_id');
         setUser(null);
@@ -1750,7 +1836,12 @@ export default function App() {
         setUser(session.user);
         setSessionLostModal({ isOpen: false, reason: 'session_lost' });
         const path = window.location.pathname;
-        if (!path.startsWith('/verify') && !path.startsWith('/integrations')) {
+        if (
+          !path.startsWith('/verify') &&
+          !path.startsWith('/integrations') &&
+          !path.startsWith('/invite/live-chat/') &&
+          !path.startsWith('/live-chat/')
+        ) {
           setAppState('chat');
         }
       } else if (event === 'SIGNED_OUT') {
@@ -4317,6 +4408,89 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
   const maxExpectedLength = 4000;
   const progressPercent = lastAiMessage ? Math.min((lastAiMessage.text.length / maxExpectedLength) * 100, 100) : 0;
 
+  const handleCreateLiveChatRoom = async () => {
+    if (isCreatingLiveChat) return;
+    if (!user?.id) {
+      setSessionLostModal({ isOpen: true, reason: 'login_required' });
+      return;
+    }
+
+    setIsCreatingLiveChat(true);
+    try {
+      let createdRoom: { id: string } | null = null;
+      const payloads: Record<string, any>[] = [
+        { host_id: user.id },
+        { created_by: user.id },
+        {},
+      ];
+
+      let lastErr: any = null;
+      for (const payload of payloads) {
+        const { data, error } = await supabase
+          .from('live_chat_rooms')
+          .insert([payload])
+          .select('id')
+          .single();
+        if (!error && data?.id) {
+          createdRoom = data as { id: string };
+          break;
+        }
+        lastErr = error;
+      }
+
+      if (!createdRoom?.id) {
+        throw lastErr || new Error('Gagal membuat room Live Chat');
+      }
+
+      const displayName =
+        (user.user_metadata?.display_name as string | undefined) ||
+        (user.user_metadata?.full_name as string | undefined) ||
+        (user.user_metadata?.name as string | undefined) ||
+        user.name ||
+        user.email?.split('@')[0] ||
+        'Host';
+
+      const { error: memberErr } = await supabase.from('live_chat_members').insert({
+        room_id: createdRoom.id,
+        user_id: user.id,
+        display_name: displayName,
+        role: 'host',
+      });
+
+      if (memberErr && (memberErr as any)?.code !== '23505') {
+        console.warn('Info insert host live_chat_members:', memberErr);
+      }
+
+      if (typeof window !== 'undefined') {
+        window.history.pushState({}, '', `/live-chat/${encodeURIComponent(createdRoom.id)}`);
+      }
+      setLiveChatRoomId(createdRoom.id);
+      setAppState('live-chat-room');
+      setIsSidebarOpen(false);
+    } catch (err) {
+      console.error('Gagal membuat room Live Chat:', err);
+      showToast('Gagal membuat room Live Chat. Silakan coba lagi.');
+    } finally {
+      setIsCreatingLiveChat(false);
+    }
+  };
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onPopState = () => {
+      const liveRoute = parseLiveChatRoute(window.location.pathname);
+      if (liveRoute) {
+        setLiveChatRoomId(liveRoute.roomId);
+        setAppState(liveRoute.mode === 'invite' ? 'live-chat-invite' : 'live-chat-room');
+      } else if (appState === 'live-chat-invite' || appState === 'live-chat-room') {
+        setLiveChatRoomId(null);
+        setAppState(user ? 'chat' : 'landing');
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [appState, user]);
+
   const handleScroll = (e: React.UIEvent<HTMLElement>) => {
     const target = e.target as HTMLElement;
     const distanceToBottom = target.scrollHeight - target.scrollTop - target.clientHeight;
@@ -4401,6 +4575,55 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
         <IntegrationsPage onBack={() => setAppState(user ? 'chat' : 'landing')} user={user} />
       )}
 
+      {!showSplash && !authChecking && !authError && appState === 'live-chat-invite' && liveChatRoomId && (
+        <LiveChatInvitePage
+          roomId={liveChatRoomId}
+          onJoinedRoom={(joinedRoomId) => {
+            if (typeof window !== 'undefined') {
+              window.history.replaceState({}, document.title, `/live-chat/${encodeURIComponent(joinedRoomId)}`);
+            }
+            setLiveChatRoomId(joinedRoomId);
+            setAppState('live-chat-room');
+          }}
+          onRedirectLogin={(redirectPath) => {
+            try {
+              localStorage.setItem(TMPA_POST_LOGIN_REDIRECT_KEY, redirectPath);
+            } catch {}
+            redirectToTmpaRelogin();
+          }}
+          onBackToHome={() => {
+            if (typeof window !== 'undefined') {
+              window.history.replaceState({}, document.title, '/');
+            }
+            setLiveChatRoomId(null);
+            setAppState(user ? 'chat' : 'landing');
+          }}
+        />
+      )}
+
+      {!showSplash && !authChecking && !authError && appState === 'live-chat-room' && liveChatRoomId && user?.id && (
+        <BluefoxLiveChatRoom
+          roomId={liveChatRoomId}
+          currentUserId={user.id}
+          currentUserName={
+            (user.user_metadata?.display_name as string | undefined) ||
+            (user.user_metadata?.full_name as string | undefined) ||
+            (user.user_metadata?.name as string | undefined) ||
+            user.name ||
+            user.email?.split('@')[0] ||
+            'Member'
+          }
+          initialModel={selectedModel}
+          onBack={() => {
+            if (typeof window !== 'undefined') {
+              window.history.pushState({}, '', '/');
+            }
+            setLiveChatRoomId(null);
+            setAppState('chat');
+          }}
+        />
+      )}
+
       {!showSplash && !authChecking && !authError && appState === 'landing' && (
         <LandingPage onStart={handleLandingStart} />
       )}
@@ -4468,6 +4691,20 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
               title={lang === 'id' ? "Percakapan Baru" : "New Chat"}
             >
               <SquarePen size={18} />
+            </button>
+            <button
+              onClick={handleCreateLiveChatRoom}
+              disabled={isCreatingLiveChat}
+              className={cn(
+                "w-10 h-10 rounded-xl flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50",
+                isBlueRilis
+                  ? "text-slate-300 hover:text-white hover:bg-slate-800/60"
+                  : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/60"
+              )}
+              title={lang === 'id' ? "Buat Room Live Chat (Maks 4 Orang)" : "Create Live Chat Room (Max 4)"}
+              aria-label="Buat Room Live Chat"
+            >
+              {isCreatingLiveChat ? <Loader2 size={18} className="animate-spin" /> : <Users size={18} />}
             </button>
           </div>
 
@@ -4879,10 +5116,23 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                   <>
                     <button 
                       onClick={startNewChat} 
-                      className="flex items-center gap-3 px-4 py-3 text-white bg-blue-600 rounded-xl hover:bg-blue-700 active:bg-blue-800 transition-colors text-sm font-semibold mb-2 shadow-sm cursor-pointer"
+                      className="flex items-center gap-3 px-4 py-3 text-white bg-blue-600 rounded-xl hover:bg-blue-700 active:bg-blue-800 transition-colors text-sm font-semibold mb-1.5 shadow-sm cursor-pointer"
                     >
                       <Sparkles size={18} />
                       <span>{t.newChat}</span>
+                    </button>
+
+                    <button
+                      onClick={handleCreateLiveChatRoom}
+                      disabled={isCreatingLiveChat}
+                      className="flex items-center gap-3 px-4 py-2.5 text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors text-sm font-semibold mb-2 cursor-pointer disabled:opacity-50"
+                    >
+                      {isCreatingLiveChat ? (
+                        <Loader2 size={18} className="animate-spin text-blue-600" />
+                      ) : (
+                        <Users size={18} className="text-blue-600" />
+                      )}
+                      <span>{lang === 'id' ? 'Live Chat (Maks 4)' : 'Live Chat (Max 4)'}</span>
                     </button>
 
                     <div className="space-y-1 mb-3">

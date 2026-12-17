@@ -107,7 +107,15 @@ export function VerifyPage() {
           } catch {}
         }
         const currentOrigin = typeof window !== 'undefined' ? window.location.origin : 'https://bluefox.tmpa.my.id';
-        window.location.href = `${currentOrigin}/`;
+        let nextPath = '/';
+        try {
+          const pendingRedirect = localStorage.getItem('tmpa_post_login_redirect');
+          if (pendingRedirect && pendingRedirect.startsWith('/')) {
+            nextPath = pendingRedirect;
+            localStorage.removeItem('tmpa_post_login_redirect');
+          }
+        } catch {}
+        window.location.href = `${currentOrigin}${nextPath}`;
       } else {
         // Token akun tersimpan sudah kedaluwarsa -> arahkan login ulang ke account.tmpa.my.id
         console.warn('Token akun tersimpan tidak lagi aktif, mengarahkan login ulang...', error?.message);
