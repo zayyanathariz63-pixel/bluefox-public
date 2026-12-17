@@ -327,45 +327,39 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
     [setStructuredError]
   );
 
-  // Sinkronkan activeSessionId dari Chat Biasa saat Modal Live dibuka
+  // Sinkronkan secara ketat dengan activeSessionId dari Chat Biasa:
+  // - Jika activeSessionId === null (Chat Baru), kosongkan sesi & riwayat agar benar-benar memulai chat baru.
+  // - Jika activeSessionId terisi (Chat Sebelumnya), muat sesi & pesan milik chat tersebut.
   useEffect(() => {
     if (!isOpen) return;
 
     let cancelled = false;
     (async () => {
-      const preferred = activeSessionId || sessionIdRef.current;
-      if (preferred) {
-        sessionIdRef.current = preferred;
-        setSessionId(preferred);
-        await loadMessagesFromDb(preferred);
-      } else {
-        let query = supabase
-          .from('session_bluefox')
-          .select('id')
-          .order('updated_at', { ascending: false })
-          .limit(1);
-
-        if (userId) {
-          query = query.eq('user_id', userId);
-        }
-
-        const { data } = await query;
+      if (activeSessionId && sessionIdRef.current === activeSessionId && isSessionActiveRef.current) {
+        return;
+      }
+      clearError();
+      if (activeSessionId) {
+        sessionIdRef.current = activeSessionId;
+        setSessionId(activeSessionId);
+        setDbMessages([]);
+        setLiveTranscriptPreview('');
+        setLiveResponsePreview('');
+        await loadMessagesFromDb(activeSessionId);
         if (cancelled) return;
-        const latestId = data?.[0]?.id || null;
-        if (latestId) {
-          sessionIdRef.current = latestId;
-          setSessionId(latestId);
-          await loadMessagesFromDb(latestId);
-        } else {
-          setDbMessages([]);
-        }
+      } else {
+        sessionIdRef.current = null;
+        setSessionId(null);
+        setDbMessages([]);
+        setLiveTranscriptPreview('');
+        setLiveResponsePreview('');
       }
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [activeSessionId, isOpen, loadMessagesFromDb, userId]);
+  }, [activeSessionId, clearError, isOpen, loadMessagesFromDb]);
 
   // Timer durasi sesi aktif
   useEffect(() => {
@@ -595,12 +589,17 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
     [callBluefoxLiveEdge]
   );
 
-  // Bersihkan resource media saat modal ditutup (JANGAN hapus sessionId atau sesi DB)
+  // Bersihkan resource media saat modal ditutup (JANGAN hapus sesi DB, namun reset ref lokal agar sesi berikutnya mengikuti chat aktif)
   useEffect(() => {
     if (!isOpen) {
       isSessionActiveRef.current = false;
       releaseMediaResources();
       setLiveStateSync('IDLE');
+      sessionIdRef.current = null;
+      setSessionId(null);
+      setDbMessages([]);
+      setLiveTranscriptPreview('');
+      setLiveResponsePreview('');
     }
   }, [isOpen, releaseMediaResources, setLiveStateSync]);
 
@@ -1079,7 +1078,7 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
       sourceNodeRef.current = source;
       analyserRef.current = analyser;
 
-      let targetSessionId = sessionIdRef.current || activeSessionId || null;
+      let targetSessionId = activeSessionId || sessionIdRef.current || null;
       if (targetSessionId) {
         const { data: existingRow } = await supabase
           .from('session_bluefox')
