@@ -1,22 +1,31 @@
 export interface BluefoxLiveModelOption {
   label: string;
+  powerBy: string;
   value: string;
 }
 
 export const BLUEFOX_LIVE_LLM_OPTIONS: BluefoxLiveModelOption[] = [
-  { label: 'Agnes 2.5 Flash', value: 'agnes-2.5-flash' },
-  { label: 'Agnes 3.0 Flash', value: 'agnes-3.0-flash' },
-];
-
-export const BLUEFOX_LIVE_STT_OPTIONS: BluefoxLiveModelOption[] = [
-  { label: 'Whisper Large V3 Turbo', value: 'whisper-large-v3-turbo' },
+  {
+    label: 'Bluefox Dilo',
+    powerBy: 'power by glm-4.7-flash',
+    value: 'glm-4.7-flash',
+  },
+  {
+    label: 'Bluefox Standard',
+    powerBy: 'power by agnes-2.5-flash',
+    value: 'agnes-2.5-flash',
+  },
+  {
+    label: 'Bluefox Pro',
+    powerBy: 'power by agnes-3.0-flash',
+    value: 'agnes-3.0-flash',
+  },
 ];
 
 export const DEFAULT_BLUEFOX_LIVE_LLM_MODEL = 'agnes-2.5-flash';
 export const DEFAULT_BLUEFOX_LIVE_STT_MODEL = 'whisper-large-v3-turbo';
 
 const LLM_STORAGE_KEY = 'bluefox_live_llm_model';
-const STT_STORAGE_KEY = 'bluefox_live_stt_model';
 export const BLUEFOX_LIVE_CONFIG_EVENT = 'bluefox_live_config_changed';
 
 export function getSavedBluefoxLiveLlmModel(): string {
@@ -29,26 +38,17 @@ export function getSavedBluefoxLiveLlmModel(): string {
   return DEFAULT_BLUEFOX_LIVE_LLM_MODEL;
 }
 
-export function getSavedBluefoxLiveSttModel(): string {
-  try {
-    const saved = localStorage.getItem(STT_STORAGE_KEY);
-    if (saved && BLUEFOX_LIVE_STT_OPTIONS.some((opt) => opt.value === saved)) {
-      return saved;
-    }
-  } catch {}
-  return DEFAULT_BLUEFOX_LIVE_STT_MODEL;
+export function getBluefoxLiveModelOption(modelId?: string): BluefoxLiveModelOption {
+  return (
+    BLUEFOX_LIVE_LLM_OPTIONS.find((opt) => opt.value === modelId) ||
+    BLUEFOX_LIVE_LLM_OPTIONS[1]
+  );
 }
 
-export function saveBluefoxLiveConfig(config: {
-  llmModel?: string;
-  sttModel?: string;
-}): void {
+export function saveBluefoxLiveConfig(config: { llmModel?: string }): void {
   try {
     if (config.llmModel) {
       localStorage.setItem(LLM_STORAGE_KEY, config.llmModel);
-    }
-    if (config.sttModel) {
-      localStorage.setItem(STT_STORAGE_KEY, config.sttModel);
     }
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent(BLUEFOX_LIVE_CONFIG_EVENT));

@@ -59,9 +59,7 @@ import {
 } from '../lib/gtaSeasonPass';
 import {
   BLUEFOX_LIVE_LLM_OPTIONS,
-  BLUEFOX_LIVE_STT_OPTIONS,
   getSavedBluefoxLiveLlmModel,
-  getSavedBluefoxLiveSttModel,
   saveBluefoxLiveConfig,
 } from '../lib/bluefoxLiveConfig';
 
@@ -147,14 +145,12 @@ export function SettingsModal({
   const [gtaBuffTimer, setGtaBuffTimer] = useState<string>(() => formatGtaBuffRemaining());
 
   const [liveLlmModel, setLiveLlmModel] = useState<string>(() => getSavedBluefoxLiveLlmModel());
-  const [liveSttModel, setLiveSttModel] = useState<string>(() => getSavedBluefoxLiveSttModel());
 
   useEffect(() => {
     if (isOpen) {
       setCurrentView('menu');
       setIsSessionPassOpen(false);
       setLiveLlmModel(getSavedBluefoxLiveLlmModel());
-      setLiveSttModel(getSavedBluefoxLiveSttModel());
     }
   }, [isOpen]);
 
@@ -745,7 +741,7 @@ export function SettingsModal({
                         </span>
                       </div>
                       <p className="text-sm text-slate-500 mt-0.5">
-                        {lang === 'id' ? 'Pilih model LLM dan STT untuk percakapan Bluefox Live' : 'Choose LLM and STT model for Bluefox Live'}
+                        {lang === 'id' ? 'Pilih model Bluefox untuk percakapan Bluefox Live' : 'Choose Bluefox model for Bluefox Live'}
                       </p>
                     </div>
                   </button>
@@ -2569,7 +2565,7 @@ export function SettingsModal({
                   </div>
                 )}
 
-                {/* View: BLUEFOX LIVE LLM & STT SETTINGS (Khusus Admin, tanpa pilihan suara TTS) */}
+                {/* View: BLUEFOX LIVE MODEL SETTINGS (Khusus Admin, tanpa pilihan model transcript/TTS) */}
                 {currentView === 'bluefox_live' && isAdmin && (
                   <div className="space-y-6 animate-in fade-in slide-in-from-bottom-3 duration-300">
                     <div>
@@ -2578,17 +2574,17 @@ export function SettingsModal({
                       </h3>
                       <p className="text-slate-500 text-sm">
                         {lang === 'id'
-                          ? 'Pilih model LLM dan STT untuk mode Live. Suara balasan menggunakan Browser TTS Bahasa Indonesia.'
-                          : 'Select LLM and STT models for Live mode. Voice output uses Indonesian Browser TTS.'}
+                          ? 'Pilih model Bluefox untuk mode Live.'
+                          : 'Select the Bluefox model for Live mode.'}
                       </p>
                     </div>
 
-                    {/* Pilihan Model LLM */}
+                    {/* Pilihan Model Bluefox (Cukup Nama & Power Model) */}
                     <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-3">
                       <label className="block text-sm font-semibold text-slate-900">
-                        Model LLM
+                        Pilih Model
                       </label>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div className="grid grid-cols-1 gap-2.5">
                         {BLUEFOX_LIVE_LLM_OPTIONS.map((opt) => {
                           const selected = liveLlmModel === opt.value;
                           return (
@@ -2597,60 +2593,20 @@ export function SettingsModal({
                               type="button"
                               onClick={() => {
                                 setLiveLlmModel(opt.value);
-                                saveBluefoxLiveConfig({ llmModel: opt.value, sttModel: liveSttModel });
-                                showToast(`Model LLM diubah ke ${opt.label}`);
+                                saveBluefoxLiveConfig({ llmModel: opt.value });
+                                showToast(`Model diubah ke ${opt.label}`);
                               }}
                               className={cn(
-                                'p-3.5 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between gap-2',
+                                'p-3.5 rounded-xl border text-left transition-all cursor-pointer',
                                 selected
                                   ? 'bg-blue-50 border-blue-500 text-blue-950 shadow-xs'
                                   : 'bg-slate-50/70 border-slate-200 text-slate-700 hover:bg-slate-100'
                               )}
                             >
-                              <div className="min-w-0">
-                                <div className="text-sm font-semibold truncate">{opt.label}</div>
-                                <div className="text-[11px] font-mono text-slate-500 truncate mt-0.5">
-                                  {opt.value}
-                                </div>
+                              <div className="text-sm font-semibold truncate">{opt.label}</div>
+                              <div className="text-[11px] font-mono uppercase tracking-wider text-blue-600 truncate mt-0.5">
+                                {opt.powerBy}
                               </div>
-                              {selected && <Check size={16} className="text-blue-600 shrink-0" />}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {/* Pilihan Model STT */}
-                    <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-3">
-                      <label className="block text-sm font-semibold text-slate-900">
-                        Model STT
-                      </label>
-                      <div className="space-y-2">
-                        {BLUEFOX_LIVE_STT_OPTIONS.map((opt) => {
-                          const selected = liveSttModel === opt.value;
-                          return (
-                            <button
-                              key={opt.value}
-                              type="button"
-                              onClick={() => {
-                                setLiveSttModel(opt.value);
-                                saveBluefoxLiveConfig({ llmModel: liveLlmModel, sttModel: opt.value });
-                                showToast(`Model STT diubah ke ${opt.label}`);
-                              }}
-                              className={cn(
-                                'w-full p-3.5 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between gap-3',
-                                selected
-                                  ? 'bg-blue-50 border-blue-500 text-blue-950 shadow-xs'
-                                  : 'bg-slate-50/70 border-slate-200 text-slate-700 hover:bg-slate-100'
-                              )}
-                            >
-                              <div className="min-w-0">
-                                <div className="text-sm font-semibold">{opt.label}</div>
-                                <div className="text-[11px] font-mono text-slate-500 truncate mt-0.5">
-                                  {opt.value}
-                                </div>
-                              </div>
-                              {selected && <Check size={16} className="text-blue-600 shrink-0" />}
                             </button>
                           );
                         })}

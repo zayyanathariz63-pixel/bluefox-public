@@ -15,10 +15,10 @@ import {
 import {
   BLUEFOX_LIVE_CONFIG_EVENT,
   BLUEFOX_LIVE_LLM_OPTIONS,
-  BLUEFOX_LIVE_STT_OPTIONS,
   cleanTextForSpeech,
+  DEFAULT_BLUEFOX_LIVE_STT_MODEL,
+  getBluefoxLiveModelOption,
   getSavedBluefoxLiveLlmModel,
-  getSavedBluefoxLiveSttModel,
   pickIndonesianVoice,
   saveBluefoxLiveConfig,
 } from '../lib/bluefoxLiveConfig';
@@ -160,9 +160,8 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
   const [callSeconds, setCallSeconds] = useState<number>(0);
   const [isStartingSession, setIsStartingSession] = useState<boolean>(false);
 
-  // Pilihan Model LLM & STT saja (tanpa pilihan model suara/TTS)
+  // Pilihan Model Bluefox (tanpa pilihan model transcript/STT maupun model suara/TTS)
   const [llmModel, setLlmModel] = useState<string>(() => getSavedBluefoxLiveLlmModel());
-  const [sttModel, setSttModel] = useState<string>(() => getSavedBluefoxLiveSttModel());
 
   // Refs untuk mencegah stale closure di callback Web Audio / MediaRecorder / SpeechSynthesis
   const liveStateRef = useRef<BluefoxLiveState>('IDLE');
@@ -171,7 +170,6 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
   const isMutedRef = useRef<boolean>(false);
   const isAiAudioMutedRef = useRef<boolean>(false);
   const llmModelRef = useRef<string>(llmModel);
-  const sttModelRef = useRef<string>(sttModel);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
@@ -222,15 +220,12 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
     };
   }, []);
 
-  // Sinkronkan Model LLM & STT saat diubah di Settings
+  // Sinkronkan Model Bluefox saat diubah di Settings
   useEffect(() => {
     const syncConfig = () => {
       const nextLlm = getSavedBluefoxLiveLlmModel();
-      const nextStt = getSavedBluefoxLiveSttModel();
       setLlmModel(nextLlm);
-      setSttModel(nextStt);
       llmModelRef.current = nextLlm;
-      sttModelRef.current = nextStt;
     };
     syncConfig();
     window.addEventListener(BLUEFOX_LIVE_CONFIG_EVENT, syncConfig);
@@ -244,10 +239,6 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
   useEffect(() => {
     llmModelRef.current = llmModel;
   }, [llmModel]);
-
-  useEffect(() => {
-    sttModelRef.current = sttModel;
-  }, [sttModel]);
 
   const stopSpeechSynthesis = useCallback(() => {
     activeUtteranceRef.current = null;
@@ -698,7 +689,6 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
       try {
         const ext = getFileExtensionFromMime(audioBlob.type);
         const activeLlmModel = llmModelRef.current || getSavedBluefoxLiveLlmModel();
-        const activeSttModel = sttModelRef.current || getSavedBluefoxLiveSttModel();
 
         const formData = new FormData();
         formData.append('action', 'turn');
@@ -707,7 +697,7 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
           formData.append('user_id', userId);
         }
         formData.append('llm_model', activeLlmModel);
-        formData.append('stt_model', activeSttModel);
+        formData.append('stt_model', DEFAULT_BLUEFOX_LIVE_STT_MODEL);
         formData.append('audio', audioBlob, `turn-audio.${ext}`);
 
         const res = await callBluefoxLiveEdge(formData, {
@@ -1290,8 +1280,11 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
                 </span>
               )}
             </div>
-            <p className="text-[11px] text-white/65 truncate font-mono">
-              Model: {llmModel}
+            <p className="text-[11px] text-white/70 truncate">
+              {getBluefoxLiveModelOption(llmModel).label}{' '}
+              <span className="text-white/50 font-mono">
+                ({getBluefoxLiveModelOption(llmModel).powerBy})
+              </span>
             </p>
           </div>
         </div>
@@ -1306,7 +1299,7 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
                 ? 'bg-white/25 border-white/40'
                 : 'bg-white/10 hover:bg-white/20 border-white/15'
             )}
-            aria-label="Pilih model LLM dan STT"
+            aria-label="Pilih model Bluefox"
           >
             <SlidersHorizontal size={15} className="text-white" />
             <span className="hidden sm:inline">Pilih Model</span>
@@ -1341,51 +1334,36 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
         </div>
       </header>
 
-      {/* Panel Pilihan Model LLM & STT (Tanpa Pilihan Model Suara/TTS) */}
+      {/* Panel Pilihan Model Bluefox (Cukup Nama & Power Model, Tanpa Icon & Tanpa Model Transcript) */}
       {showModelPanel && (
-        <div className="relative z-20 mx-4 sm:mx-auto sm:max-w-xl w-[calc(100%-2rem)] rounded-2xl border border-white/15 bg-slate-900/90 backdrop-blur-xl p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 shadow-2xl">
-          <div>
-            <label className="block text-[11px] font-medium text-slate-300 mb-1.5">
-              Model LLM
-            </label>
-            <select
-              value={llmModel}
-              onChange={(e) => {
-                const next = e.target.value;
-                setLlmModel(next);
-                llmModelRef.current = next;
-                saveBluefoxLiveConfig({ llmModel: next, sttModel });
-              }}
-              className="w-full rounded-xl border border-white/15 bg-slate-950/90 px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-400"
-            >
-              {BLUEFOX_LIVE_LLM_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-medium text-slate-300 mb-1.5">
-              Model STT
-            </label>
-            <select
-              value={sttModel}
-              onChange={(e) => {
-                const next = e.target.value;
-                setSttModel(next);
-                sttModelRef.current = next;
-                saveBluefoxLiveConfig({ llmModel, sttModel: next });
-              }}
-              className="w-full rounded-xl border border-white/15 bg-slate-950/90 px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-400"
-            >
-              {BLUEFOX_LIVE_STT_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
+        <div className="relative z-20 mx-4 sm:mx-auto sm:max-w-xl w-[calc(100%-2rem)] rounded-2xl border border-white/15 bg-slate-900/90 backdrop-blur-xl p-3.5 shadow-2xl">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            {BLUEFOX_LIVE_LLM_OPTIONS.map((opt) => {
+              const selected = llmModel === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => {
+                    setLlmModel(opt.value);
+                    llmModelRef.current = opt.value;
+                    saveBluefoxLiveConfig({ llmModel: opt.value });
+                    setShowModelPanel(false);
+                  }}
+                  className={cn(
+                    'rounded-xl border px-3.5 py-2.5 text-left transition-all cursor-pointer',
+                    selected
+                      ? 'bg-blue-600/30 border-blue-400/70 text-white shadow-sm'
+                      : 'bg-slate-950/70 border-white/10 text-slate-200 hover:bg-white/10'
+                  )}
+                >
+                  <div className="text-xs font-semibold truncate">{opt.label}</div>
+                  <div className="text-[10px] font-mono uppercase tracking-wider text-sky-300/90 truncate mt-0.5">
+                    {opt.powerBy}
+                  </div>
+                </button>
+              );
+            })}
           </div>
         </div>
       )}
