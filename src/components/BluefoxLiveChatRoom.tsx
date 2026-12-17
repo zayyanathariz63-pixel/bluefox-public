@@ -8,6 +8,7 @@ import {
   Check,
   Clock,
   Copy,
+  DoorClosed,
   Loader2,
   Lock,
   MessageSquare,
@@ -17,6 +18,7 @@ import {
   Users,
 } from 'lucide-react';
 import { BLUEFOX_MODELS, getModelLogoUrl, supabase } from '../lib/supabase';
+import { HostLiveChatControls, LiveMemberItem } from './HostLiveChatControls';
 
 export interface LiveChatMember {
   id?: string;
@@ -50,6 +52,7 @@ export interface BluefoxLiveChatRoomProps {
   currentUserName: string;
   initialModel?: string;
   onBack?: () => void;
+  onKickedOut?: () => void;
 }
 
 const COOLDOWN_MS = 10_000;
@@ -70,6 +73,7 @@ export const BluefoxLiveChatRoom: React.FC<BluefoxLiveChatRoomProps> = ({
   currentUserName,
   initialModel,
   onBack,
+  onKickedOut,
 }) => {
   const [members, setMembers] = useState<LiveChatMember[]>([]);
   const [messages, setMessages] = useState<LiveChatMessage[]>([]);
@@ -77,6 +81,8 @@ export const BluefoxLiveChatRoom: React.FC<BluefoxLiveChatRoomProps> = ({
   const [activeSenderId, setActiveSenderId] = useState<string | null>(null);
   const [cooldownUntil, setCooldownUntil] = useState<number | null>(null);
   const [remainingSec, setRemainingSec] = useState<number>(0);
+  const [isRoomClosed, setIsRoomClosed] = useState<boolean>(false);
+  const [roomHostId, setRoomHostId] = useState<string | null>(null);
 
   const [selectedModel, setSelectedModel] = useState<string>(() =>
     normalizeModelChoice(initialModel)
@@ -93,6 +99,8 @@ export const BluefoxLiveChatRoom: React.FC<BluefoxLiveChatRoomProps> = ({
   const typingStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastTypingEmitRef = useRef<number>(0);
   const isCurrentlyTypingRef = useRef<boolean>(false);
+  const onKickedOutRef = useRef(onKickedOut);
+  onKickedOutRef.current = onKickedOut;
 
   const appendMessageUnique = useCallback((incoming: LiveChatMessage) => {
     const cleanContent = (incoming.content || '').trim();
@@ -175,12 +183,20 @@ export const BluefoxLiveChatRoom: React.FC<BluefoxLiveChatRoomProps> = ({
         setErrorBanner('Room Live Chat tidak ditemukan atau telah berakhir.');
       } else {
         const roomData = roomRes.data as Record<string, any>;
+        const closed = Boolean(roomData.is_closed || roomData.status === 'closed');
+        setIsRoomClosed(closed);
+        setRoomHostId(roomData.host_id || roomData.created_by || null);
+
         const roomPhase = roomData.phase as RoomPhase | undefined;
         const cooldownRaw = roomData.cooldown_until
           ? new Date(roomData.cooldown_until).getTime()
           : null;
 
-        if (roomPhase === 'ai_responding') {
+        if (closed) {
+          setPhase('idle');
+          setCooldownUntil(null);
+          setActiveSenderId(null);
+        } else if (roomPhase === 'ai_responding') {
           setPhase('ai_responding');
           setActiveSenderId(roomData.active_sender_id || null);
           setCooldownUntil(null);
@@ -410,6 +426,30 @@ export const BluefoxLiveChatRoom: React.FC<BluefoxLiveChatRoomProps> = ({
           setCooldownUntil(null);
         }
       })
+      .on('broadcast', { event: 'member_kicked' }, ({ payload }) => {
+        const kickedUserId = payload?.kicked_user_id as string | undefined;
+        const unlockedRoom = Boolean(payload?.unlocked_room);
+        if (!kickedUserId) return;
+
+        setMembers((prev) => prev.filter((m) => m.user_id !== kickedUserId));
+
+        if (unlockedRoom) {
+          setPhase('idle');
+          setActiveSenderId(null);
+          setCooldownUntil(null);
+        }
+
+        // Jika user saat ini yang di-kick oleh host, keluarkan dari room
+        if (kickedUserId === currentUserId) {
+          onKickedOutRef.current?.();
+        }
+      })
+      .on('broadcast', { event: 'room_closed' }, () => {
+        setIsRoomClosed(true);
+        setPhase('idle');
+        setActiveSenderId(null);
+        setCooldownUntil(null);
+      })
       .on(
         'postgres_changes',
         {
@@ -420,6 +460,24 @@ export const BluefoxLiveChatRoom: React.FC<BluefoxLiveChatRoomProps> = ({
         },
         () => {
           fetchMembers();
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'live_chat_rooms',
+          filter: `id=eq.${roomId}`,
+        },
+        (payload) => {
+          const updated = payload.new as Record<string, any> | undefined;
+          if (updated && (updated.is_closed || updated.status === 'closed')) {
+            setIsRoomClosed(true);
+            setPhase('idle');
+            setActiveSenderId(null);
+            setCooldownUntil(null);
+          }
         }
       )
       .subscribe();
@@ -455,16 +513,18 @@ export const BluefoxLiveChatRoom: React.FC<BluefoxLiveChatRoomProps> = ({
     [currentUserId, currentUserName]
   );
 
-  // Aturan turn-taking:
+  // Aturan turn-taking & tutup room:
   // Pengirim tidak bisa mengetik selama AI menjawab;
   // 3 anggota lain tetap bisa mengetik draf, tetapi tombol Send terkunci hingga cooldown 10 detik selesai.
+  // Ketika isRoomClosed === true, seluruh input & tombol Send terkunci.
   const isSenderInputLocked = phase === 'ai_responding' && activeSenderId === currentUserId;
+  const isInputLockedForMe = isSenderInputLocked || isRoomClosed;
   const isSendLocked =
-    isSending || phase === 'ai_responding' || (phase === 'cooldown' && remainingSec > 0);
+    isRoomClosed || isSending || phase === 'ai_responding' || (phase === 'cooldown' && remainingSec > 0);
 
   const handleDraftChange = (value: string) => {
     setDraft(value);
-    if (isSenderInputLocked) return;
+    if (isInputLockedForMe) return;
 
     if (value.trim().length === 0) {
       if (typingStopTimerRef.current) {
@@ -495,7 +555,7 @@ export const BluefoxLiveChatRoom: React.FC<BluefoxLiveChatRoomProps> = ({
   const handleSendMessage = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const cleanText = draft.trim();
-    if (!cleanText || isSendLocked || isSenderInputLocked) return;
+    if (!cleanText || isSendLocked || isInputLockedForMe) return;
 
     setErrorBanner(null);
     setDraft('');
@@ -613,6 +673,22 @@ export const BluefoxLiveChatRoom: React.FC<BluefoxLiveChatRoomProps> = ({
     [selectedModel]
   );
 
+  const isHost = useMemo(() => {
+    const memberEntry = members.find((m) => m.user_id === currentUserId);
+    if (memberEntry) return memberEntry.role === 'host';
+    return Boolean(roomHostId && roomHostId === currentUserId);
+  }, [members, currentUserId, roomHostId]);
+
+  const hostControlsMembers: LiveMemberItem[] = useMemo(
+    () =>
+      members.map((m) => ({
+        user_id: m.user_id,
+        display_name: m.display_name,
+        role: m.role === 'host' ? 'host' : 'guest',
+      })),
+    [members]
+  );
+
   return (
     <div className="flex flex-col h-dvh bg-slate-950 text-slate-100 font-sans">
       {/* Header */}
@@ -670,10 +746,32 @@ export const BluefoxLiveChatRoom: React.FC<BluefoxLiveChatRoomProps> = ({
               </select>
             </div>
 
+            <HostLiveChatControls
+              roomId={roomId}
+              isHost={isHost}
+              isRoomClosed={isRoomClosed}
+              members={hostControlsMembers}
+              onRoomClosedLocal={() => {
+                setIsRoomClosed(true);
+                setPhase('idle');
+                setActiveSenderId(null);
+                setCooldownUntil(null);
+              }}
+              onMemberKickedLocal={(kickedUserId, unlockedRoom) => {
+                setMembers((prev) => prev.filter((m) => m.user_id !== kickedUserId));
+                if (unlockedRoom) {
+                  setPhase('idle');
+                  setActiveSenderId(null);
+                  setCooldownUntil(null);
+                }
+              }}
+            />
+
             <button
               type="button"
+              disabled={isRoomClosed}
               onClick={handleCopyInvite}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium px-3 py-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-medium px-3 py-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               {copiedInvite ? (
                 <>
@@ -706,6 +804,18 @@ export const BluefoxLiveChatRoom: React.FC<BluefoxLiveChatRoomProps> = ({
           </div>
         )}
       </header>
+
+      {/* Banner Status Room Ditutup */}
+      {isRoomClosed && (
+        <div className="max-w-4xl w-full mx-auto px-3 sm:px-5 pt-3 shrink-0">
+          <div className="flex items-center gap-2.5 rounded-xl bg-red-950/60 border border-red-500/35 px-4 py-3 text-xs sm:text-sm text-red-200">
+            <DoorClosed className="w-4 h-4 text-red-400 shrink-0" />
+            <span>
+              Room ini telah ditutup oleh host. Seluruh input dan pengiriman pesan dikunci.
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* Banner Error */}
       {errorBanner && (
@@ -800,26 +910,30 @@ export const BluefoxLiveChatRoom: React.FC<BluefoxLiveChatRoomProps> = ({
       <footer className="shrink-0 border-t border-slate-800 bg-slate-900/95 backdrop-blur-md">
         <div className="max-w-4xl mx-auto px-3 sm:px-5 py-3 space-y-2">
           {/* Bar Status Typing & Turn-Taking */}
-          {(typingText || phase !== 'idle') && (
+          {(typingText || phase !== 'idle' || isRoomClosed) && (
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs min-h-[20px]">
               <div className="text-slate-400">
-                {typingText ? <span>{typingText}</span> : null}
+                {!isRoomClosed && typingText ? <span>{typingText}</span> : null}
               </div>
 
               <div className="flex items-center gap-1.5">
-                {isSenderInputLocked && (
+                {isRoomClosed ? (
+                  <span className="inline-flex items-center gap-1.5 text-red-300">
+                    <DoorClosed className="w-3.5 h-3.5 shrink-0" />
+                    <span>Room ditutup oleh host</span>
+                  </span>
+                ) : isSenderInputLocked ? (
                   <span className="inline-flex items-center gap-1.5 text-amber-300">
                     <Lock className="w-3.5 h-3.5 shrink-0" />
                     <span>Input Anda terkunci sementara AI menjawab</span>
                   </span>
-                )}
-                {!isSenderInputLocked && phase === 'ai_responding' && (
+                ) : phase === 'ai_responding' ? (
                   <span className="inline-flex items-center gap-1.5 text-slate-400">
                     <Lock className="w-3.5 h-3.5 shrink-0" />
                     <span>Anda tetap dapat menulis draf, tombol Kirim terkunci</span>
                   </span>
-                )}
-                {phase === 'cooldown' && remainingSec > 0 && (
+                ) : null}
+                {!isRoomClosed && phase === 'cooldown' && remainingSec > 0 && (
                   <span className="inline-flex items-center gap-1.5 text-blue-300 tabular-nums">
                     <Clock className="w-3.5 h-3.5 shrink-0" />
                     <span>Cooldown selesai dalam {remainingSec} detik</span>
@@ -836,26 +950,28 @@ export const BluefoxLiveChatRoom: React.FC<BluefoxLiveChatRoomProps> = ({
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault();
-                  if (!isSendLocked && !isSenderInputLocked && draft.trim()) {
+                  if (!isSendLocked && !isInputLockedForMe && draft.trim()) {
                     handleSendMessage();
                   }
                 }
               }}
-              disabled={isSenderInputLocked}
+              disabled={isInputLockedForMe}
               rows={2}
               placeholder={
-                isSenderInputLocked
-                  ? 'Menunggu AI selesai menjawab pesan Anda...'
-                  : phase === 'ai_responding' || (phase === 'cooldown' && remainingSec > 0)
-                    ? 'Tulis draf pesan Anda sambil menunggu giliran...'
-                    : 'Tulis pesan untuk grup dan Bluefox AI...'
+                isRoomClosed
+                  ? 'Room telah ditutup oleh host.'
+                  : isSenderInputLocked
+                    ? 'Menunggu AI selesai menjawab pesan Anda...'
+                    : phase === 'ai_responding' || (phase === 'cooldown' && remainingSec > 0)
+                      ? 'Tulis draf pesan Anda sambil menunggu giliran...'
+                      : 'Tulis pesan untuk grup dan Bluefox AI...'
               }
               className="flex-1 resize-none rounded-xl bg-slate-950 border border-slate-800 focus:border-blue-500 focus:outline-none px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 disabled:opacity-50 disabled:cursor-not-allowed"
             />
 
             <button
               type="submit"
-              disabled={isSendLocked || isSenderInputLocked || !draft.trim()}
+              disabled={isSendLocked || isInputLockedForMe || !draft.trim()}
               aria-label="Kirim pesan"
               className="h-11 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:bg-slate-800 disabled:text-slate-500 text-white text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors shrink-0 cursor-pointer disabled:cursor-not-allowed tabular-nums"
             >

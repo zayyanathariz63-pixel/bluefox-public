@@ -36,79 +36,39 @@ export const LiveChatInvitePage: React.FC<LiveChatInvitePageProps> = ({
         return;
       }
 
-      const user = session.user;
-      const displayName =
-        (user.user_metadata?.display_name as string | undefined) ||
-        (user.user_metadata?.full_name as string | undefined) ||
-        (user.user_metadata?.name as string | undefined) ||
-        user.email?.split('@')[0] ||
-        'Member';
+      if (active) setStatusText('Memverifikasi akses dan bergabung ke room...');
 
-      if (active) setStatusText('Memverifikasi kapasitas room (maksimal 4 orang)...');
-
-      // Cek apakah room ada
-      const { data: room, error: roomErr } = await supabase
-        .from('live_chat_rooms')
-        .select('id')
-        .eq('id', roomId)
-        .maybeSingle();
-
-      if (roomErr || !room) {
-        if (active) setErrorMsg('Room Live Chat tidak ditemukan atau sudah berakhir.');
-        return;
-      }
-
-      // Cek apakah user sudah terdaftar di room ini
-      const { data: existingMember } = await supabase
-        .from('live_chat_members')
-        .select('id')
-        .eq('room_id', roomId)
-        .eq('user_id', user.id)
-        .maybeSingle();
-
-      if (existingMember) {
-        if (active) onJoinedRoom(roomId);
-        return;
-      }
-
-      // Hitung jumlah anggota saat ini (maks 4 orang: 1 host + 3 guest)
-      const { count, error: countErr } = await supabase
-        .from('live_chat_members')
-        .select('*', { count: 'exact', head: true })
-        .eq('room_id', roomId);
-
-      if (countErr) {
-        if (active) setErrorMsg('Gagal memeriksa kapasitas room.');
-        return;
-      }
-
-      if ((count ?? 0) >= 4) {
-        if (active) setErrorMsg('Room sudah penuh. Kapasitas maksimal adalah 4 orang.');
-        return;
-      }
-
-      if (active) setStatusText('Bergabung ke dalam room Live Chat...');
-
-      const { error: insertErr } = await supabase
-        .from('live_chat_members')
-        .insert({
-          room_id: roomId,
-          user_id: user.id,
-          display_name: displayName,
-          role: 'guest',
+      try {
+        const { data, error } = await supabase.functions.invoke('join-live-chat', {
+          body: { room_id: roomId },
         });
 
-      if (insertErr) {
-        // Jika terjadi race condition duplikat member, anggap sudah tergabung
-        if ((insertErr as any)?.code === '23505') {
-          if (active) onJoinedRoom(roomId);
+        if (error || !data?.success) {
+          let serverErrorMsg: string | undefined = data?.error;
+          if (!serverErrorMsg && (error as any)?.context && typeof (error as any).context.json === 'function') {
+            try {
+              const parsedErr = await (error as any).context.json();
+              if (parsedErr?.error) serverErrorMsg = String(parsedErr.error);
+            } catch {}
+          }
+          if (active) {
+            setErrorMsg(
+              serverErrorMsg ||
+                error?.message ||
+                'Tidak dapat bergabung ke room Live Chat ini.'
+            );
+          }
           return;
         }
-        if (active) setErrorMsg('Gagal bergabung ke room. Silakan coba lagi.');
-        return;
-      }
 
-      if (active) onJoinedRoom(roomId);
+        if (active) {
+          onJoinedRoom(roomId);
+        }
+      } catch (err: any) {
+        if (active) {
+          setErrorMsg(err?.message || 'Tidak dapat bergabung ke room Live Chat ini.');
+        }
+      }
     }
 
     handleInvite();

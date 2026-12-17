@@ -749,6 +749,19 @@ export default function App() {
     return null;
   });
   const [isCreatingLiveChat, setIsCreatingLiveChat] = useState<boolean>(false);
+  const [liveChatPopup, setLiveChatPopup] = useState<{
+    isOpen: boolean;
+    roomId: string | null;
+    inviteUrl: string;
+    copied: boolean;
+    error: string | null;
+  }>({
+    isOpen: false,
+    roomId: null,
+    inviteUrl: '',
+    copied: false,
+    error: null,
+  });
 
   const [appState, setAppState] = useState<'landing' | 'login' | 'chat' | 'verify' | 'integrations' | 'live-chat-invite' | 'live-chat-room'>(() => {
     if (typeof window !== 'undefined') {
@@ -4408,14 +4421,23 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
   const maxExpectedLength = 4000;
   const progressPercent = lastAiMessage ? Math.min((lastAiMessage.text.length / maxExpectedLength) * 100, 100) : 0;
 
-  const handleCreateLiveChatRoom = async () => {
+  const generateLiveChatRoomForPopup = async () => {
     if (isCreatingLiveChat) return;
     if (!user?.id) {
+      setLiveChatPopup((prev) => ({ ...prev, isOpen: false }));
       setSessionLostModal({ isOpen: true, reason: 'login_required' });
       return;
     }
 
     setIsCreatingLiveChat(true);
+    setLiveChatPopup({
+      isOpen: true,
+      roomId: null,
+      inviteUrl: '',
+      copied: false,
+      error: null,
+    });
+
     try {
       let createdRoom: { id: string } | null = null;
       const payloads: Record<string, any>[] = [
@@ -4461,18 +4483,59 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
         console.warn('Info insert host live_chat_members:', memberErr);
       }
 
-      if (typeof window !== 'undefined') {
-        window.history.pushState({}, '', `/live-chat/${encodeURIComponent(createdRoom.id)}`);
-      }
-      setLiveChatRoomId(createdRoom.id);
-      setAppState('live-chat-room');
-      setIsSidebarOpen(false);
+      const origin = typeof window !== 'undefined' ? window.location.origin : 'https://bluefox.tmpa.my.id';
+      const inviteUrl = `${origin}/invite/live-chat/${encodeURIComponent(createdRoom.id)}`;
+
+      setLiveChatPopup({
+        isOpen: true,
+        roomId: createdRoom.id,
+        inviteUrl,
+        copied: false,
+        error: null,
+      });
     } catch (err) {
       console.error('Gagal membuat room Live Chat:', err);
-      showToast('Gagal membuat room Live Chat. Silakan coba lagi.');
+      setLiveChatPopup({
+        isOpen: true,
+        roomId: null,
+        inviteUrl: '',
+        copied: false,
+        error: 'Gagal membuat room dan tautan undangan. Silakan coba lagi.',
+      });
     } finally {
       setIsCreatingLiveChat(false);
     }
+  };
+
+  const handleOpenLiveChatPopup = () => {
+    if (!user?.id) {
+      setIsSidebarOpen(false);
+      setSessionLostModal({ isOpen: true, reason: 'login_required' });
+      return;
+    }
+    setIsSidebarOpen(false);
+    if (liveChatPopup.roomId && liveChatPopup.inviteUrl && !liveChatPopup.error) {
+      setLiveChatPopup((prev) => ({ ...prev, isOpen: true, copied: false }));
+      return;
+    }
+    generateLiveChatRoomForPopup();
+  };
+
+  const handleEnterGeneratedLiveChatRoom = () => {
+    if (!liveChatPopup.roomId) return;
+    const targetRoomId = liveChatPopup.roomId;
+    setLiveChatPopup({
+      isOpen: false,
+      roomId: null,
+      inviteUrl: '',
+      copied: false,
+      error: null,
+    });
+    if (typeof window !== 'undefined') {
+      window.history.pushState({}, '', `/live-chat/${encodeURIComponent(targetRoomId)}`);
+    }
+    setLiveChatRoomId(targetRoomId);
+    setAppState('live-chat-room');
   };
 
   useEffect(() => {
@@ -4621,6 +4684,19 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
             setLiveChatRoomId(null);
             setAppState('chat');
           }}
+          onKickedOut={() => {
+            if (typeof window !== 'undefined') {
+              window.history.replaceState({}, document.title, '/');
+            }
+            setLiveChatRoomId(null);
+            setAppState('chat');
+            setShowActionToast(
+              lang === 'id'
+                ? 'Anda telah dikeluarkan dari room Live Chat oleh host.'
+                : 'You were removed from the Live Chat room by the host.'
+            );
+            setTimeout(() => setShowActionToast(null), 3500);
+          }}
         />
       )}
 
@@ -4691,20 +4767,6 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
               title={lang === 'id' ? "Percakapan Baru" : "New Chat"}
             >
               <SquarePen size={18} />
-            </button>
-            <button
-              onClick={handleCreateLiveChatRoom}
-              disabled={isCreatingLiveChat}
-              className={cn(
-                "w-10 h-10 rounded-xl flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50",
-                isBlueRilis
-                  ? "text-slate-300 hover:text-white hover:bg-slate-800/60"
-                  : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/60"
-              )}
-              title={lang === 'id' ? "Buat Room Live Chat (Maks 4 Orang)" : "Create Live Chat Room (Max 4)"}
-              aria-label="Buat Room Live Chat"
-            >
-              {isCreatingLiveChat ? <Loader2 size={18} className="animate-spin" /> : <Users size={18} />}
             </button>
           </div>
 
@@ -5123,16 +5185,11 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                     </button>
 
                     <button
-                      onClick={handleCreateLiveChatRoom}
-                      disabled={isCreatingLiveChat}
-                      className="flex items-center gap-3 px-4 py-2.5 text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors text-sm font-semibold mb-2 cursor-pointer disabled:opacity-50"
+                      onClick={handleOpenLiveChatPopup}
+                      className="flex items-center gap-3 px-4 py-2.5 text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors text-sm font-semibold mb-2 cursor-pointer"
                     >
-                      {isCreatingLiveChat ? (
-                        <Loader2 size={18} className="animate-spin text-blue-600" />
-                      ) : (
-                        <Users size={18} className="text-blue-600" />
-                      )}
-                      <span>{lang === 'id' ? 'Live Chat (Maks 4)' : 'Live Chat (Max 4)'}</span>
+                      <Users size={18} className="text-blue-600" />
+                      <span>{lang === 'id' ? 'Live Chat' : 'Live Chat'}</span>
                     </button>
 
                     <div className="space-y-1 mb-3">
@@ -6307,6 +6364,134 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
       )}
     </div>
       )}
+
+      {/* Popup Pembuatan & Generate Link Undangan Live Chat */}
+      <AnimatePresence>
+        {liveChatPopup.isOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setLiveChatPopup((prev) => ({ ...prev, isOpen: false }))}
+              className="absolute inset-0 bg-black/55 backdrop-blur-xs"
+            />
+
+            <motion.div
+              initial={{ opacity: 0, scale: 0.94, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.94, y: 12 }}
+              transition={{ duration: 0.18 }}
+              className="relative w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-2xl z-10 space-y-4 text-slate-900 dark:text-slate-100"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 flex items-center justify-center text-blue-600 dark:text-blue-400 shrink-0">
+                    <Users className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-semibold text-slate-900 dark:text-white">
+                      Bluefox Live Chat
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      {lang === 'id' ? 'Maksimal 4 anggota dalam satu room' : 'Maximum 4 members per room'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setLiveChatPopup((prev) => ({ ...prev, isOpen: false }))}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                  aria-label="Tutup popup Live Chat"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {isCreatingLiveChat ? (
+                <div className="py-6 flex flex-col items-center justify-center gap-2.5 text-center">
+                  <Loader2 className="w-6 h-6 animate-spin text-blue-600" />
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {lang === 'id' ? 'Membuat room dan menyimpan tautan undangan...' : 'Creating room and saving invite link...'}
+                  </p>
+                </div>
+              ) : liveChatPopup.error ? (
+                <div className="space-y-3">
+                  <div className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-200">
+                    {liveChatPopup.error}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={generateLiveChatRoomForPopup}
+                    className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium transition-colors cursor-pointer"
+                  >
+                    {lang === 'id' ? 'Coba Buat Ulang' : 'Try Again'}
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
+                      {lang === 'id' ? 'Tautan Undangan Room' : 'Room Invite Link'}
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        readOnly
+                        value={liveChatPopup.inviteUrl}
+                        onClick={(e) => e.currentTarget.select()}
+                        className="flex-1 min-w-0 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs font-mono text-slate-700 dark:text-slate-200 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(liveChatPopup.inviteUrl);
+                            setLiveChatPopup((prev) => ({ ...prev, copied: true }));
+                            setTimeout(() => {
+                              setLiveChatPopup((prev) => ({ ...prev, copied: false }));
+                            }, 2000);
+                          } catch {}
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-medium transition-colors shrink-0 cursor-pointer"
+                      >
+                        {liveChatPopup.copied ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                            <span>{lang === 'id' ? 'Disalin' : 'Copied'}</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5" />
+                            <span>{lang === 'id' ? 'Salin' : 'Copy'}</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={generateLiveChatRoomForPopup}
+                      className="px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-medium transition-colors cursor-pointer shrink-0"
+                    >
+                      {lang === 'id' ? 'Link Baru' : 'New Link'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleEnterGeneratedLiveChatRoom}
+                      className="flex-1 py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium transition-colors cursor-pointer"
+                    >
+                      {lang === 'id' ? 'Masuk ke Room' : 'Enter Room'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
       <SessionExpiredModal
         isOpen={sessionLostModal.isOpen}
