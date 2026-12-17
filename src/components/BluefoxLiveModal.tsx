@@ -54,8 +54,10 @@ interface BluefoxLiveModalProps {
   onClose: () => void;
   userId?: string | null;
   userName?: string | null;
+  isAdminBadge?: boolean;
   activeSessionId?: string | null;
   edgeFunctionUrl?: string;
+  onConsumeTurnLimit?: (modelId: string) => Promise<{ allowed: boolean; message?: string }>;
   onSessionChange?: (sessionId: string) => void;
   onSyncMessages?: (sessionId: string) => Promise<void> | void;
 }
@@ -137,8 +139,10 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
   onClose,
   userId,
   userName,
+  isAdminBadge = false,
   activeSessionId,
   edgeFunctionUrl = DEFAULT_BLUEFOX_LIVE_EDGE_URL,
+  onConsumeTurnLimit,
   onSessionChange,
   onSyncMessages,
 }) => {
@@ -690,6 +694,23 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
         const ext = getFileExtensionFromMime(audioBlob.type);
         const activeLlmModel = llmModelRef.current || getSavedBluefoxLiveLlmModel();
 
+        // Terapkan pemotongan & validasi kuota yang sama persis seperti chat AI biasa
+        if (onConsumeTurnLimit) {
+          const limitCheck = await onConsumeTurnLimit(activeLlmModel);
+          if (!limitCheck.allowed) {
+            isSessionActiveRef.current = false;
+            releaseMediaResources();
+            setLiveStateSync('IDLE');
+            if (limitCheck.message) {
+              setStructuredError(limitCheck.message, {
+                stage: 'USAGE_LIMIT',
+                status: 'LIMIT_EXCEEDED',
+              });
+            }
+            return;
+          }
+        }
+
         const formData = new FormData();
         formData.append('action', 'turn');
         formData.append('session_id', activeSid);
@@ -793,8 +814,10 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
       callBluefoxLiveEdge,
       clearError,
       loadMessagesFromDb,
+      onConsumeTurnLimit,
       onSessionChange,
       onSyncMessages,
+      releaseMediaResources,
       setLiveStateSync,
       setStructuredError,
       speakResponseText,
@@ -1368,31 +1391,40 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
         </div>
       )}
 
-      {/* Banner Error Inspector Terstruktur (Stage, HTTP Status, & Detail Respons - Tanpa Emoji) */}
+      {/* Banner Error (Detail teknis khusus Admin Badge; pesan ramah untuk pengguna umum) */}
       {(errorMessage || errorDetail) && (
         <div className="relative z-20 mx-4 sm:mx-auto sm:max-w-xl w-[calc(100%-2rem)] mt-1 px-4 py-3.5 rounded-2xl bg-rose-950/85 border border-rose-500/45 backdrop-blur-xl shadow-xl">
           <div className="flex items-start justify-between gap-3">
             <div className="flex-1 min-w-0 space-y-1.5">
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide">
-                <span className="inline-flex items-center gap-1 rounded-md bg-rose-500/30 border border-rose-400/30 px-2 py-0.5 text-white">
-                  <AlertTriangle size={12} className="text-white" />
-                  <span>HTTP {errorDetail?.status ?? 'ERR'}</span>
-                </span>
-                <span className="rounded-md bg-white/10 border border-white/10 px-2 py-0.5 text-white font-mono">
-                  {errorDetail?.stage || 'ERROR'}
-                </span>
-                {errorDetail?.saved_to_db && (
-                  <span className="rounded-md bg-emerald-500/20 border border-emerald-400/30 px-2 py-0.5 text-white">
-                    Tersimpan di DB
+              {isAdminBadge && (
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide">
+                  <span className="inline-flex items-center gap-1 rounded-md bg-rose-500/30 border border-rose-400/30 px-2 py-0.5 text-white">
+                    <AlertTriangle size={12} className="text-white" />
+                    <span>HTTP {errorDetail?.status ?? 'ERR'}</span>
                   </span>
-                )}
-              </div>
+                  <span className="rounded-md bg-white/10 border border-white/10 px-2 py-0.5 text-white font-mono">
+                    {errorDetail?.stage || 'ERROR'}
+                  </span>
+                  {errorDetail?.saved_to_db && (
+                    <span className="rounded-md bg-emerald-500/20 border border-emerald-400/30 px-2 py-0.5 text-white">
+                      Tersimpan di DB
+                    </span>
+                  )}
+                </div>
+              )}
 
               <p className="text-xs sm:text-sm font-medium text-white leading-relaxed">
-                {errorMessage}
+                {isAdminBadge
+                  ? errorMessage
+                  : errorDetail?.stage === 'MIC_PERMISSION' ||
+                    errorDetail?.stage === 'MIC_UNSUPPORTED' ||
+                    errorDetail?.stage === 'STT_EMPTY' ||
+                    errorDetail?.stage === 'USAGE_LIMIT'
+                  ? errorMessage
+                  : 'Maaf, terjadi gangguan saat memproses suara Anda. Silakan coba lagi.'}
               </p>
 
-              {(errorDetail?.parsed !== undefined || errorDetail?.raw) && (
+              {isAdminBadge && (errorDetail?.parsed !== undefined || errorDetail?.raw) && (
                 <pre className="mt-2 max-h-32 overflow-auto rounded-xl bg-black/50 border border-white/10 p-2.5 font-mono text-[11px] text-rose-100 whitespace-pre-wrap break-all">
                   {errorDetail?.parsed !== undefined
                     ? JSON.stringify(errorDetail.parsed, null, 2)
@@ -1400,7 +1432,7 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
                 </pre>
               )}
 
-              {liveState === 'IDLE' && (
+              {liveState === 'IDLE' && errorDetail?.stage !== 'USAGE_LIMIT' && (
                 <button
                   type="button"
                   onClick={handleStartLiveSession}

@@ -1156,12 +1156,111 @@ export default function App() {
     }
   }, []);
 
-  // Pastikan Bluefox Live tidak terbuka untuk akun non-admin / non-badge
-  useEffect(() => {
-    if (!isAdminBadge && isBluefoxLiveOpen) {
-      setIsBluefoxLiveOpen(false);
+  // Handler buka Bluefox Live untuk semua akun (cek batas kuota seperti chat AI biasa)
+  const handleOpenBluefoxLive = useCallback(() => {
+    if (isUsageLimitReached) {
+      setQuotaModalInfo({
+        isOpen: true,
+        title: lang === 'id' ? 'Batas Penggunaan Tercapai' : 'Usage Limit Reached',
+        message:
+          lang === 'id'
+            ? 'Batas kuota 5 Jam atau Mingguan Anda telah mencapai 100%. Silakan tunggu siklus reset atau gunakan Reset Kuota untuk melanjutkan.'
+            : 'Your 5-hour or weekly quota limit has reached 100%.',
+        used5h: dbLimits?.used5h ?? usage.hourly,
+        usedWeekly: dbLimits?.usedWeekly ?? usage.weekly,
+      });
+      return;
     }
-  }, [isAdminBadge, isBluefoxLiveOpen]);
+    setIsBluefoxLiveOpen(true);
+  }, [dbLimits, isUsageLimitReached, lang, usage.hourly, usage.weekly]);
+
+  // Pemotongan dan validasi kuota setiap giliran Bluefox Live memakai aturan yang sama dengan chat AI biasa
+  const handleConsumeLiveTurnLimit = useCallback(
+    async (modelId: string): Promise<{ allowed: boolean; message?: string }> => {
+      const isDevModeLocal =
+        typeof window !== 'undefined' && localStorage.getItem('tmpa_dev_mode') === 'true';
+      const isCoAdminQuotaBypass = isUserCoAdmin(user) || hasUnlimitedQuotaAccess(user);
+
+      if (isDevModeLocal || isDevMode || isCoAdminQuotaBypass) {
+        return { allowed: true };
+      }
+
+      let userUuid = user?.id;
+      if (!userUuid) {
+        try {
+          const {
+            data: { user: authUser },
+          } = await supabase.auth.getUser();
+          userUuid = authUser?.id;
+        } catch {}
+      }
+
+      if (userUuid) {
+        const limitResult = await consumeAiLimit(userUuid, modelId || 'agnes-2.5-flash', false);
+
+        if (limitResult.isSessionMissing) {
+          setIsBluefoxLiveOpen(false);
+          setUser(null);
+          setSessionLostModal({ isOpen: true, reason: 'session_lost' });
+          return {
+            allowed: false,
+            message:
+              limitResult.message ||
+              (lang === 'id'
+                ? 'Sesi login Anda tidak ditemukan. Silakan login kembali ke TMPA.'
+                : 'Your login session was lost. Please log back in.'),
+          };
+        }
+
+        if (limitResult.isLimitExceeded) {
+          const limitMsg =
+            limitResult.message ||
+            (lang === 'id'
+              ? 'Batas penggunaan kuota Anda telah tercapai.'
+              : 'Your usage limit has been reached.');
+          setIsBluefoxLiveOpen(false);
+          setErrorState(limitMsg);
+          setQuotaModalInfo({
+            isOpen: true,
+            title: lang === 'id' ? 'Batas Penggunaan Tercapai' : 'Usage Limit Reached',
+            message: limitMsg,
+            used5h: limitResult.used_5h ?? 100,
+            usedWeekly: limitResult.used_weekly ?? 100,
+          });
+          return { allowed: false, message: limitMsg };
+        }
+
+        if (limitResult.used_5h !== undefined || limitResult.used_weekly !== undefined) {
+          setDbLimits({
+            used5h: limitResult.used_5h ?? 0,
+            usedWeekly: limitResult.used_weekly ?? 0,
+          });
+        }
+
+        if (limitResult.isDevMode) {
+          setIsDevMode(true);
+        }
+      } else if (usage.hourly >= 100 || usage.weekly >= 100) {
+        const limitMsg =
+          lang === 'id'
+            ? 'Batas penggunaan kuota Anda telah tercapai.'
+            : 'Your usage limit has been reached.';
+        setIsBluefoxLiveOpen(false);
+        setQuotaModalInfo({
+          isOpen: true,
+          title: lang === 'id' ? 'Batas Penggunaan Tercapai' : 'Usage Limit Reached',
+          message: limitMsg,
+          used5h: usage.hourly,
+          usedWeekly: usage.weekly,
+        });
+        return { allowed: false, message: limitMsg };
+      }
+
+      updateUsage(modelId || 'agnes-2.5-flash', false);
+      return { allowed: true };
+    },
+    [isDevMode, lang, usage.hourly, usage.weekly, user]
+  );
 
   // Sinkronkan sesi & pesan dari Mode Live ke tampilan Chat Biasa (session_bluefox & message_bluefox)
   const handleSyncLiveSessionToChat = useCallback(
@@ -5092,7 +5191,7 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
               disabled={isUsageLimitReached}
               onOpenMotionManual={() => setIsMotionManualModalOpen(true)}
               onOpenMotionPanel={() => setIsMotionPanelOpen(true)}
-              onOpenBluefoxLive={isAdminBadge ? () => setIsBluefoxLiveOpen(true) : undefined}
+              onOpenBluefoxLive={handleOpenBluefoxLive}
               appStyle={appStyle}
               user={user}
               sessionId={currentSessionId || undefined}
@@ -6343,25 +6442,25 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
         onComplete={() => setActiveHalloweenEasterEgg(null)}
       />
 
-      {/* Mode Percakapan Suara Real-Time: Bluefox Live (Khusus Badge Admin) */}
-      {isAdminBadge && (
-        <BluefoxLiveModal
-          isOpen={isBluefoxLiveOpen}
-          onClose={() => setIsBluefoxLiveOpen(false)}
-          userId={user?.id}
-          userName={user?.name}
-          activeSessionId={currentSessionId}
-          onSessionChange={(sid) => {
-            if (!sid) return;
-            setCurrentSessionId(sid);
-            setSupabaseSessionId(sid);
-            try {
-              localStorage.setItem('tmpa_last_active_session_id', sid);
-            } catch {}
-          }}
-          onSyncMessages={handleSyncLiveSessionToChat}
-        />
-      )}
+      {/* Mode Percakapan Suara Real-Time: Bluefox Live (Semua Pengguna, memakai limit chat AI) */}
+      <BluefoxLiveModal
+        isOpen={isBluefoxLiveOpen}
+        onClose={() => setIsBluefoxLiveOpen(false)}
+        userId={user?.id}
+        userName={user?.name}
+        isAdminBadge={isAdminBadge}
+        activeSessionId={currentSessionId}
+        onConsumeTurnLimit={handleConsumeLiveTurnLimit}
+        onSessionChange={(sid) => {
+          if (!sid) return;
+          setCurrentSessionId(sid);
+          setSupabaseSessionId(sid);
+          try {
+            localStorage.setItem('tmpa_last_active_session_id', sid);
+          } catch {}
+        }}
+        onSyncMessages={handleSyncLiveSessionToChat}
+      />
     </div>
       )}
 

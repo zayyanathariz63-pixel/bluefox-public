@@ -721,31 +721,25 @@ export function SettingsModal({
                   </div>
                 </button>
 
-                {/* 6.6.1 Model Bluefox Live (Khusus Admin Badge) */}
-                {isAdmin && (
-                  <button
-                    onClick={() => setCurrentView('bluefox_live')}
-                    className="w-full text-left flex items-start gap-4 py-4 px-4 rounded-2xl border border-transparent hover:border-slate-200 hover:bg-slate-50/80 active:bg-slate-100 transition-all group cursor-pointer"
-                  >
-                    <div className="mt-1 flex-shrink-0 text-slate-400 group-hover:text-blue-600 transition-colors p-2 rounded-xl bg-slate-100 group-hover:bg-blue-50">
-                      <AudioLines size={20} strokeWidth={2} />
+                {/* 6.6.1 Model Bluefox Live (Tersedia untuk semua pengguna) */}
+                <button
+                  onClick={() => setCurrentView('bluefox_live')}
+                  className="w-full text-left flex items-start gap-4 py-4 px-4 rounded-2xl border border-transparent hover:border-slate-200 hover:bg-slate-50/80 active:bg-slate-100 transition-all group cursor-pointer"
+                >
+                  <div className="mt-1 flex-shrink-0 text-slate-400 group-hover:text-blue-600 transition-colors p-2 rounded-xl bg-slate-100 group-hover:bg-blue-50">
+                    <AudioLines size={20} strokeWidth={2} />
+                  </div>
+                  <div className="flex-1">
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-[17px] font-semibold text-slate-900 group-hover:text-blue-600 transition-colors">
+                        Bluefox Live
+                      </h3>
                     </div>
-                    <div className="flex-1">
-                      <div className="flex items-center gap-2">
-                        <h3 className="text-[17px] font-semibold text-slate-900 group-hover:text-blue-600 transition-colors">
-                          Bluefox Live
-                        </h3>
-                        <span className="text-[10px] font-bold uppercase bg-amber-500/15 text-amber-700 border border-amber-500/30 px-2 py-0.5 rounded-full font-mono flex items-center gap-1 shadow-2xs">
-                          <ShieldCheck size={11} className="text-amber-600" />
-                          Admin
-                        </span>
-                      </div>
-                      <p className="text-sm text-slate-500 mt-0.5">
-                        {lang === 'id' ? 'Pilih model Bluefox untuk percakapan Bluefox Live' : 'Choose Bluefox model for Bluefox Live'}
-                      </p>
-                    </div>
-                  </button>
-                )}
+                    <p className="text-sm text-slate-500 mt-0.5">
+                      {lang === 'id' ? 'Pilih model Bluefox untuk percakapan Bluefox Live' : 'Choose Bluefox model for Bluefox Live'}
+                    </p>
+                  </div>
+                </button>
 
                 {/* 6.7 Platform Integrasi MCP */}
                 <button
@@ -2565,8 +2559,8 @@ export function SettingsModal({
                   </div>
                 )}
 
-                {/* View: BLUEFOX LIVE MODEL SETTINGS (Khusus Admin, tanpa pilihan model transcript/TTS) */}
-                {currentView === 'bluefox_live' && isAdmin && (
+                {/* View: BLUEFOX LIVE MODEL SETTINGS */}
+                {currentView === 'bluefox_live' && (
                   <div className="space-y-6 animate-in fade-in slide-in-from-bottom-3 duration-300">
                     <div>
                       <h3 className="text-2xl font-bold text-slate-900 mb-1">

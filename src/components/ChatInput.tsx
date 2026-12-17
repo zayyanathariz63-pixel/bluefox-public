@@ -107,7 +107,7 @@ export function ChatInput({
 
   const isBlueRilis = currentStyle === 'blue_rilis';
   const isMotionAdmin = isUserAdmin(user);
-  const canShowBluefoxLive = Boolean(onOpenBluefoxLive && isUserAdmin(user));
+  const canShowBluefoxLive = Boolean(onOpenBluefoxLive);
 
   // KEBUTUHAN 4 & 5: Auto-recovery jika refresh cepat setelah send atau draft < 15 menit
   const [input, setInput] = useState<string>(() => {
