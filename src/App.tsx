@@ -4502,6 +4502,10 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
   };
 
   const handleOpenLiveChatPopup = () => {
+    if (!isAdminBadge) {
+      setIsSidebarOpen(false);
+      return;
+    }
     if (!user?.id) {
       setIsSidebarOpen(false);
       setSessionLostModal({ isOpen: true, reason: 'login_required' });
@@ -5178,13 +5182,15 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                       <span>{t.newChat}</span>
                     </button>
 
-                    <button
-                      onClick={handleOpenLiveChatPopup}
-                      className="flex items-center gap-3 px-4 py-2.5 text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors text-sm font-semibold mb-2 cursor-pointer"
-                    >
-                      <Users size={18} className="text-blue-600" />
-                      <span>{lang === 'id' ? 'Live Chat' : 'Live Chat'}</span>
-                    </button>
+                    {isAdminBadge && (
+                      <button
+                        onClick={handleOpenLiveChatPopup}
+                        className="flex items-center gap-3 px-4 py-2.5 text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors text-sm font-semibold mb-2 cursor-pointer"
+                      >
+                        <Users size={18} className="text-blue-600" />
+                        <span>{lang === 'id' ? 'Live Chat' : 'Live Chat'}</span>
+                      </button>
+                    )}
 
                     <div className="space-y-1 mb-3">
                       {/* 1. Store (di bawah new chat) */}
@@ -6359,9 +6365,9 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
     </div>
       )}
 
-      {/* Popup Pembuatan & Generate Link Undangan Live Chat */}
+      {/* Popup Pembuatan & Generate Link Undangan Live Chat (Khusus Badge Admin) */}
       <AnimatePresence>
-        {liveChatPopup.isOpen && (
+        {isAdminBadge && liveChatPopup.isOpen && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
             <motion.div
               initial={{ opacity: 0 }}

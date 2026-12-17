@@ -58,10 +58,10 @@ import {
   GTA_SEASON_PASS_EVENT,
 } from '../lib/gtaSeasonPass';
 import {
-  BLUEFOX_LIVE_TTS_OPTIONS,
-  BLUEFOX_LIVE_VOICE_OPTIONS,
-  getSavedBluefoxLiveTtsModel,
-  getSavedBluefoxLiveVoiceId,
+  BLUEFOX_LIVE_LLM_OPTIONS,
+  BLUEFOX_LIVE_STT_OPTIONS,
+  getSavedBluefoxLiveLlmModel,
+  getSavedBluefoxLiveSttModel,
   saveBluefoxLiveConfig,
 } from '../lib/bluefoxLiveConfig';
 
@@ -146,15 +146,15 @@ export function SettingsModal({
   const [activeDiscountPct, setActiveDiscountPct] = useState<number>(() => getActiveQuotaDiscountPercent());
   const [gtaBuffTimer, setGtaBuffTimer] = useState<string>(() => formatGtaBuffRemaining());
 
-  const [liveTtsModel, setLiveTtsModel] = useState<string>(() => getSavedBluefoxLiveTtsModel());
-  const [liveVoiceId, setLiveVoiceId] = useState<string>(() => getSavedBluefoxLiveVoiceId());
+  const [liveLlmModel, setLiveLlmModel] = useState<string>(() => getSavedBluefoxLiveLlmModel());
+  const [liveSttModel, setLiveSttModel] = useState<string>(() => getSavedBluefoxLiveSttModel());
 
   useEffect(() => {
     if (isOpen) {
       setCurrentView('menu');
       setIsSessionPassOpen(false);
-      setLiveTtsModel(getSavedBluefoxLiveTtsModel());
-      setLiveVoiceId(getSavedBluefoxLiveVoiceId());
+      setLiveLlmModel(getSavedBluefoxLiveLlmModel());
+      setLiveSttModel(getSavedBluefoxLiveSttModel());
     }
   }, [isOpen]);
 
@@ -725,7 +725,7 @@ export function SettingsModal({
                   </div>
                 </button>
 
-                {/* 6.6.1 Suara Bluefox Live (Khusus Admin Badge) */}
+                {/* 6.6.1 Model Bluefox Live (Khusus Admin Badge) */}
                 {isAdmin && (
                   <button
                     onClick={() => setCurrentView('bluefox_live')}
@@ -737,7 +737,7 @@ export function SettingsModal({
                     <div className="flex-1">
                       <div className="flex items-center gap-2">
                         <h3 className="text-[17px] font-semibold text-slate-900 group-hover:text-blue-600 transition-colors">
-                          Suara Bluefox Live
+                          Bluefox Live
                         </h3>
                         <span className="text-[10px] font-bold uppercase bg-amber-500/15 text-amber-700 border border-amber-500/30 px-2 py-0.5 rounded-full font-mono flex items-center gap-1 shadow-2xs">
                           <ShieldCheck size={11} className="text-amber-600" />
@@ -745,7 +745,7 @@ export function SettingsModal({
                         </span>
                       </div>
                       <p className="text-sm text-slate-500 mt-0.5">
-                        {lang === 'id' ? 'Pilih model TTS dan karakter suara untuk Bluefox Live' : 'Choose TTS model and Voice ID for Bluefox Live'}
+                        {lang === 'id' ? 'Pilih model LLM dan STT untuk percakapan Bluefox Live' : 'Choose LLM and STT model for Bluefox Live'}
                       </p>
                     </div>
                   </button>
@@ -907,7 +907,7 @@ export function SettingsModal({
                   {currentView === 'share_chat' && (lang === 'id' ? 'Share chat' : 'Share chat')}
                   {currentView === 'redeem' && t.redeemCode}
                   {currentView === 'style_app' && t.styleApp}
-                  {currentView === 'bluefox_live' && 'Suara Bluefox Live'}
+                  {currentView === 'bluefox_live' && 'Model Bluefox Live'}
                 </span>
               </div>
 
@@ -2569,36 +2569,36 @@ export function SettingsModal({
                   </div>
                 )}
 
-                {/* View: BLUEFOX LIVE VOICE & TTS SETTINGS (Khusus Admin) */}
+                {/* View: BLUEFOX LIVE LLM & STT SETTINGS (Khusus Admin, tanpa pilihan suara TTS) */}
                 {currentView === 'bluefox_live' && isAdmin && (
                   <div className="space-y-6 animate-in fade-in slide-in-from-bottom-3 duration-300">
                     <div>
                       <h3 className="text-2xl font-bold text-slate-900 mb-1">
-                        {lang === 'id' ? 'Suara Bluefox Live' : 'Bluefox Live Voice'}
+                        {lang === 'id' ? 'Model Bluefox Live' : 'Bluefox Live Models'}
                       </h3>
                       <p className="text-slate-500 text-sm">
                         {lang === 'id'
-                          ? 'Pilih model TTS dan Voice ID yang digunakan saat mode Bluefox Live aktif.'
-                          : 'Select the TTS model and Voice ID used when Bluefox Live is active.'}
+                          ? 'Pilih model LLM dan STT untuk mode Live. Suara balasan menggunakan Browser TTS Bahasa Indonesia.'
+                          : 'Select LLM and STT models for Live mode. Voice output uses Indonesian Browser TTS.'}
                       </p>
                     </div>
 
-                    {/* Pilihan Model TTS */}
+                    {/* Pilihan Model LLM */}
                     <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-3">
                       <label className="block text-sm font-semibold text-slate-900">
-                        Model TTS
+                        Model LLM
                       </label>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        {BLUEFOX_LIVE_TTS_OPTIONS.map((opt) => {
-                          const selected = liveTtsModel === opt.value;
+                        {BLUEFOX_LIVE_LLM_OPTIONS.map((opt) => {
+                          const selected = liveLlmModel === opt.value;
                           return (
                             <button
                               key={opt.value}
                               type="button"
                               onClick={() => {
-                                setLiveTtsModel(opt.value);
-                                saveBluefoxLiveConfig({ ttsModel: opt.value, voiceId: liveVoiceId });
-                                showToast(`Model TTS diubah ke ${opt.label}`);
+                                setLiveLlmModel(opt.value);
+                                saveBluefoxLiveConfig({ llmModel: opt.value, sttModel: liveSttModel });
+                                showToast(`Model LLM diubah ke ${opt.label}`);
                               }}
                               className={cn(
                                 'p-3.5 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between gap-2',
@@ -2620,22 +2620,22 @@ export function SettingsModal({
                       </div>
                     </div>
 
-                    {/* Pilihan Voice ID */}
+                    {/* Pilihan Model STT */}
                     <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-3">
                       <label className="block text-sm font-semibold text-slate-900">
-                        Voice ID ({BLUEFOX_LIVE_VOICE_OPTIONS.length} Pilihan)
+                        Model STT
                       </label>
                       <div className="space-y-2">
-                        {BLUEFOX_LIVE_VOICE_OPTIONS.map((voice) => {
-                          const selected = liveVoiceId === voice.value;
+                        {BLUEFOX_LIVE_STT_OPTIONS.map((opt) => {
+                          const selected = liveSttModel === opt.value;
                           return (
                             <button
-                              key={voice.value}
+                              key={opt.value}
                               type="button"
                               onClick={() => {
-                                setLiveVoiceId(voice.value);
-                                saveBluefoxLiveConfig({ ttsModel: liveTtsModel, voiceId: voice.value });
-                                showToast(`Voice diubah ke ${voice.label}`);
+                                setLiveSttModel(opt.value);
+                                saveBluefoxLiveConfig({ llmModel: liveLlmModel, sttModel: opt.value });
+                                showToast(`Model STT diubah ke ${opt.label}`);
                               }}
                               className={cn(
                                 'w-full p-3.5 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between gap-3',
@@ -2645,9 +2645,9 @@ export function SettingsModal({
                               )}
                             >
                               <div className="min-w-0">
-                                <div className="text-sm font-semibold">{voice.label}</div>
+                                <div className="text-sm font-semibold">{opt.label}</div>
                                 <div className="text-[11px] font-mono text-slate-500 truncate mt-0.5">
-                                  {voice.value}
+                                  {opt.value}
                                 </div>
                               </div>
                               {selected && <Check size={16} className="text-blue-600 shrink-0" />}
