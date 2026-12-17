@@ -15,11 +15,10 @@ import {
 import {
   BLUEFOX_LIVE_CONFIG_EVENT,
   BLUEFOX_LIVE_LLM_OPTIONS,
-  cleanTextForSpeech,
   DEFAULT_BLUEFOX_LIVE_STT_MODEL,
+  DEFAULT_BLUEFOX_LIVE_TTS_MODEL,
   getBluefoxLiveModelOption,
   getSavedBluefoxLiveLlmModel,
-  pickIndonesianVoice,
   saveBluefoxLiveConfig,
 } from '../lib/bluefoxLiveConfig';
 import { supabase, supabaseKey } from '../lib/supabase';
@@ -167,7 +166,7 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
   // Pilihan Model Bluefox (tanpa pilihan model transcript/STT maupun model suara/TTS)
   const [llmModel, setLlmModel] = useState<string>(() => getSavedBluefoxLiveLlmModel());
 
-  // Refs untuk mencegah stale closure di callback Web Audio / MediaRecorder / SpeechSynthesis
+  // Refs untuk mencegah stale closure di callback Web Audio / MediaRecorder / Audio Playback
   const liveStateRef = useRef<BluefoxLiveState>('IDLE');
   const sessionIdRef = useRef<string | null>(activeSessionId || null);
   const isSessionActiveRef = useRef<boolean>(false);
@@ -182,7 +181,7 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
   const sourceNodeRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const rafIdRef = useRef<number | null>(null);
   const activeFetchAbortRef = useRef<AbortController | null>(null);
-  const activeUtteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+  const currentAudioRef = useRef<HTMLAudioElement | null>(null);
   const hasSpokenInTurnRef = useRef<boolean>(false);
   const speechFramesCountRef = useRef<number>(0);
   const silenceStartTimeRef = useRef<number | null>(null);
@@ -211,19 +210,6 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
     []
   );
 
-  // Memuat daftar voice browser secara asinkron (prioritas id-ID neural di Microsoft Edge bila tersedia)
-  useEffect(() => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    const handleVoicesChanged = () => {
-      window.speechSynthesis.getVoices();
-    };
-    window.speechSynthesis.getVoices();
-    window.speechSynthesis.addEventListener('voiceschanged', handleVoicesChanged);
-    return () => {
-      window.speechSynthesis.removeEventListener('voiceschanged', handleVoicesChanged);
-    };
-  }, []);
-
   // Sinkronkan Model Bluefox saat diubah di Settings
   useEffect(() => {
     const syncConfig = () => {
@@ -244,14 +230,19 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
     llmModelRef.current = llmModel;
   }, [llmModel]);
 
-  const stopSpeechSynthesis = useCallback(() => {
-    activeUtteranceRef.current = null;
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+  const stopAudioPlayback = useCallback(() => {
+    const audio = currentAudioRef.current;
+    if (audio) {
+      audio.onended = null;
+      audio.onerror = null;
       try {
-        window.speechSynthesis.cancel();
+        audio.pause();
+        audio.currentTime = 0;
+        audio.src = '';
       } catch {
-        // Abaikan jika browser gagal membatalkan TTS
+        // Abaikan jika browser gagal menghentikan audio
       }
+      currentAudioRef.current = null;
     }
   }, []);
 
@@ -272,10 +263,11 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
 
   useEffect(() => {
     isAiAudioMutedRef.current = isAiAudioMuted;
-    if (isAiAudioMuted && liveStateRef.current === 'SPEAKING') {
-      stopSpeechSynthesis();
+    if (currentAudioRef.current) {
+      currentAudioRef.current.muted = isAiAudioMuted;
+      currentAudioRef.current.volume = isAiAudioMuted ? 0 : 1;
     }
-  }, [isAiAudioMuted, stopSpeechSynthesis]);
+  }, [isAiAudioMuted]);
 
   // Muat pesan dari public.message_bluefox berdasarkan session_id
   const loadMessagesFromDb = useCallback(
@@ -382,7 +374,10 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
       processingStageTimerRef.current = null;
     }
     if (liveState === 'PROCESSING') {
-      const stages = ['Memproses transkrip...', 'Menyiapkan jawaban AI...'];
+      const stages = [
+        'Memproses transkrip...',
+        'Menyiapkan jawaban AI & suara s3-pro-free...',
+      ];
       let idx = 0;
       setProcessingSubStatus(stages[0]);
       processingStageTimerRef.current = window.setInterval(() => {
@@ -427,7 +422,7 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
   const releaseMediaResources = useCallback(() => {
     stopRafMonitor();
     stopActiveRecorder(true);
-    stopSpeechSynthesis();
+    stopAudioPlayback();
 
     if (activeFetchAbortRef.current) {
       try {
@@ -476,7 +471,7 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
     hasSpokenInTurnRef.current = false;
     speechFramesCountRef.current = 0;
     silenceStartTimeRef.current = null;
-  }, [stopActiveRecorder, stopRafMonitor, stopSpeechSynthesis]);
+  }, [stopActiveRecorder, stopAudioPlayback, stopRafMonitor]);
 
   // Panggil Edge Function dengan JSON atau FormData + parsing error detail terstruktur
   const callBluefoxLiveEdge = useCallback(
@@ -608,64 +603,53 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
 
   const startListeningTurnRef = useRef<() => void>(() => {});
 
-  // Baca teks balasan via Web Speech API (window.speechSynthesis) dengan prioritas id-ID
-  const speakResponseText = useCallback(
-    (text: string, onComplete: () => void) => {
-      if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+  // Putar audio_base64 dari Edge Function (s3-pro-free)
+  const playEdgeAudioBase64 = useCallback(
+    async (audioBase64: string, audioMime: string, onComplete: () => void) => {
+      if (!audioBase64 || !isSessionActiveRef.current || isAiAudioMutedRef.current) {
         onComplete();
         return;
       }
 
-      const cleaned = cleanTextForSpeech(text);
-      if (!cleaned || !isSessionActiveRef.current || isAiAudioMutedRef.current) {
-        onComplete();
-        return;
-      }
+      stopAudioPlayback();
 
-      stopSpeechSynthesis();
+      const cleanMime = audioMime.includes('audio/') ? audioMime.split(';')[0].trim() : 'audio/mpeg';
+      const audioSrc = audioBase64.startsWith('data:audio/')
+        ? audioBase64
+        : `data:${cleanMime};base64,${audioBase64}`;
 
-      const utterance = new SpeechSynthesisUtterance(cleaned);
-      utterance.lang = 'id-ID';
-      utterance.rate = 1;
-      utterance.pitch = 1;
-
-      const voice = pickIndonesianVoice();
-      if (voice) {
-        utterance.voice = voice;
-        utterance.lang = voice.lang || 'id-ID';
-      }
+      const audioEl = new Audio(audioSrc);
+      audioEl.muted = isAiAudioMutedRef.current;
+      audioEl.volume = isAiAudioMutedRef.current ? 0 : 1;
+      currentAudioRef.current = audioEl;
 
       let completed = false;
       const safeComplete = () => {
         if (completed) return;
         completed = true;
-        if (activeUtteranceRef.current === utterance) {
-          activeUtteranceRef.current = null;
+        if (currentAudioRef.current === audioEl) {
+          currentAudioRef.current = null;
         }
         onComplete();
       };
 
-      utterance.onstart = () => {
-        if (!isSessionActiveRef.current) {
-          stopSpeechSynthesis();
-          return;
-        }
-        setLiveStateSync('SPEAKING');
-      };
-
-      utterance.onend = () => {
+      audioEl.onended = () => {
         safeComplete();
       };
 
-      utterance.onerror = () => {
+      audioEl.onerror = () => {
         safeComplete();
       };
 
-      activeUtteranceRef.current = utterance;
       setLiveStateSync('SPEAKING');
-      window.speechSynthesis.speak(utterance);
+
+      try {
+        await audioEl.play();
+      } catch {
+        safeComplete();
+      }
     },
-    [setLiveStateSync, stopSpeechSynthesis]
+    [setLiveStateSync, stopAudioPlayback]
   );
 
   const sendAudioTurnToEdge = useCallback(
@@ -719,6 +703,7 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
         }
         formData.append('llm_model', activeLlmModel);
         formData.append('stt_model', DEFAULT_BLUEFOX_LIVE_STT_MODEL);
+        formData.append('tts_model', DEFAULT_BLUEFOX_LIVE_TTS_MODEL);
         formData.append('audio', audioBlob, `turn-audio.${ext}`);
 
         const res = await callBluefoxLiveEdge(formData, {
@@ -753,6 +738,9 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
 
         const transcriptText = typeof data?.transcript === 'string' ? data.transcript.trim() : '';
         const replyText = typeof data?.response_text === 'string' ? data.response_text.trim() : '';
+        const audioBase64 = typeof data?.audio_base64 === 'string' ? data.audio_base64.trim() : '';
+        const audioMime =
+          typeof data?.audio_content_type === 'string' ? data.audio_content_type : 'audio/mpeg';
 
         if (transcriptText) setLiveTranscriptPreview(transcriptText);
         if (replyText) setLiveResponsePreview(replyText);
@@ -762,7 +750,7 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
           return;
         }
 
-        if (!replyText) {
+        if (!replyText && !audioBase64) {
           if (!transcriptText) {
             setStructuredError('Suara tidak terdengar jelas.', {
               stage: 'STT_EMPTY',
@@ -778,7 +766,7 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
           return;
         }
 
-        speakResponseText(replyText, () => {
+        await playEdgeAudioBase64(audioBase64, audioMime, () => {
           if (isSessionActiveRef.current && !isMutedRef.current) {
             startListeningTurnRef.current();
           } else {
@@ -817,10 +805,10 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
       onConsumeTurnLimit,
       onSessionChange,
       onSyncMessages,
+      playEdgeAudioBase64,
       releaseMediaResources,
       setLiveStateSync,
       setStructuredError,
-      speakResponseText,
       userId,
     ]
   );
@@ -902,7 +890,7 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
       return;
     }
 
-    stopSpeechSynthesis();
+    stopAudioPlayback();
     stopActiveRecorder(true);
     hasSpokenInTurnRef.current = false;
     speechFramesCountRef.current = 0;
@@ -961,7 +949,7 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
     setStructuredError,
     startVadAndAudioMeterLoop,
     stopActiveRecorder,
-    stopSpeechSynthesis,
+    stopAudioPlayback,
   ]);
 
   useEffect(() => {
@@ -1153,7 +1141,7 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
     }
   };
 
-  // Klik Orb: mulai sesi, kirim suara, atau menyela ucapan TTS lalu langsung mendengarkan
+  // Klik Orb: mulai sesi, kirim suara, atau menyela audio balasan lalu langsung mendengarkan
   const handleOrbClick = () => {
     if (liveState === 'IDLE') {
       handleStartLiveSession();
@@ -1161,7 +1149,7 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
     }
 
     if (liveState === 'SPEAKING') {
-      stopSpeechSynthesis();
+      stopAudioPlayback();
       if (isSessionActiveRef.current && !isMutedRef.current) {
         startListeningTurn();
       } else {
@@ -1190,7 +1178,7 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
       isMutedRef.current = nextMuted;
       if (nextMuted) {
         stopActiveRecorder(true);
-        stopSpeechSynthesis();
+        stopAudioPlayback();
         setLiveStateSync('IDLE');
       } else if (isSessionActiveRef.current && mediaStreamRef.current) {
         window.setTimeout(() => {
@@ -1243,7 +1231,7 @@ export const BluefoxLiveModal: React.FC<BluefoxLiveModalProps> = ({
       : liveState === 'PROCESSING'
       ? processingSubStatus
       : isAiAudioMuted
-      ? 'Suara Browser TTS Dimatikan'
+      ? 'Suara Balasan Dimatikan'
       : 'Bluefox sedang berbicara...';
 
   return (

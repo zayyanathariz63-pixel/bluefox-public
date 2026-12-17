@@ -24,6 +24,7 @@ export const BLUEFOX_LIVE_LLM_OPTIONS: BluefoxLiveModelOption[] = [
 
 export const DEFAULT_BLUEFOX_LIVE_LLM_MODEL = 'agnes-2.5-flash';
 export const DEFAULT_BLUEFOX_LIVE_STT_MODEL = 'whisper-large-v3-turbo';
+export const DEFAULT_BLUEFOX_LIVE_TTS_MODEL = 's3-pro-free';
 
 const LLM_STORAGE_KEY = 'bluefox_live_llm_model';
 export const BLUEFOX_LIVE_CONFIG_EVENT = 'bluefox_live_config_changed';
@@ -54,36 +55,4 @@ export function saveBluefoxLiveConfig(config: { llmModel?: string }): void {
       window.dispatchEvent(new CustomEvent(BLUEFOX_LIVE_CONFIG_EVENT));
     }
   } catch {}
-}
-
-export function cleanTextForSpeech(text: string): string {
-  return (text || '')
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-    .replace(/[*#_`~>-]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-export function pickIndonesianVoice(): SpeechSynthesisVoice | null {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-    return null;
-  }
-  const voices = window.speechSynthesis.getVoices();
-  if (!voices || voices.length === 0) return null;
-
-  const preferredKeywords = ['Gadis', 'Ardi', 'Indonesian'];
-  for (const key of preferredKeywords) {
-    const found = voices.find(
-      (v) =>
-        v.lang.toLowerCase().startsWith('id') &&
-        v.name.toLowerCase().includes(key.toLowerCase())
-    );
-    if (found) return found;
-  }
-
-  return (
-    voices.find((v) => v.lang.toLowerCase().startsWith('id')) ||
-    voices[0] ||
-    null
-  );
 }

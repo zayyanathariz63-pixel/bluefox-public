@@ -1,0 +1,884 @@
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { createClient, SupabaseClient } from "@supabase/supabase-js";
+import {
+  Mic,
+  MicOff,
+  PhoneOff,
+  MessageSquare,
+  Radio,
+  Plus,
+  SlidersHorizontal,
+  Volume2,
+  AlertTriangle,
+  X,
+} from "lucide-react";
+
+export interface SessionBluefox {
+  id: string;
+  user_id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MessageBluefox {
+  id: string;
+  session_id: string;
+  user_message: string;
+  ai_response: string;
+  attachments?: unknown;
+  created_at: string;
+  bluefox_code?: Record<string, unknown>;
+  image_url?: string | null;
+}
+
+export interface ErrorDetailPayload {
+  stage?: string;
+  status?: number | string;
+  raw?: string;
+  parsed?: unknown;
+  timestamp?: string;
+  transcript?: string;
+  response_text?: string;
+  saved_to_db?: boolean;
+}
+
+type LiveState = "IDLE" | "LISTENING" | "PROCESSING" | "SPEAKING";
+
+interface BluefoxLiveWorkspaceProps {
+  supabaseUrl: string;
+  supabaseAnonKey: string;
+  edgeFunctionUrl: string;
+  userId: string;
+}
+
+const LLM_OPTIONS = [
+  { label: "Agnes 2.5 Flash", value: "agnes-2.5-flash" },
+  { label: "Agnes 3.0 Flash", value: "agnes-3.0-flash" },
+];
+
+const STT_OPTIONS = [
+  { label: "Whisper Large V3 Turbo", value: "whisper-large-v3-turbo" },
+];
+
+const TTS_MODEL_DEFAULT = "s3-pro-free";
+
+export default function BluefoxLiveWorkspace({
+  supabaseUrl,
+  supabaseAnonKey,
+  edgeFunctionUrl,
+  userId,
+}: BluefoxLiveWorkspaceProps) {
+  const [supabase] = useState<SupabaseClient>(() =>
+    createClient(supabaseUrl, supabaseAnonKey)
+  );
+
+  // --- STATE SESI, PESAN & MODE TAMPILAN ---
+  const [sessions, setSessions] = useState<SessionBluefox[]>([]);
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<MessageBluefox[]>([]);
+  const [isLiveOpen, setIsLiveOpen] = useState<boolean>(false);
+  const [liveState, setLiveState] = useState<LiveState>("IDLE");
+  const [statusLabel, setStatusLabel] = useState<string>("Siap memulai sesi Live");
+
+  // --- STATE PEMILIHAN MODEL (TANPA PEMILIHAN MODEL SUARA) ---
+  const [llmModel, setLlmModel] = useState<string>("agnes-2.5-flash");
+  const [sttModel, setSttModel] = useState<string>("whisper-large-v3-turbo");
+  const [showModelPanel, setShowModelPanel] = useState<boolean>(false);
+
+  // --- STATE KONTROL SUARA & SUBTITLE ---
+  const [isMuted, setIsMuted] = useState<boolean>(false);
+  const [showLiveTranscript, setShowLiveTranscript] = useState<boolean>(true);
+  const [liveTranscriptPreview, setLiveTranscriptPreview] = useState<string>("");
+  const [liveResponsePreview, setLiveResponsePreview] = useState<string>("");
+
+  // --- STATE ERROR INSPECTOR ---
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorDetail, setErrorDetail] = useState<ErrorDetailPayload | null>(null);
+
+  // --- REFS UNTUK AUDIO, VAD & LOOP ---
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const audioContextRef = useRef<AudioContext | null>(null);
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const silenceTimerRef = useRef<number | null>(null);
+  const hasSpokenRef = useRef<boolean>(false);
+  const currentAudioRef = useRef<HTMLAudioElement | null>(null);
+  const isLiveActiveRef = useRef<boolean>(false);
+  const isMutedRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    isMutedRef.current = isMuted;
+  }, [isMuted]);
+
+  const clearError = () => {
+    setErrorMessage(null);
+    setErrorDetail(null);
+  };
+
+  const setStructuredError = (
+    msg: string,
+    detail: ErrorDetailPayload = { stage: "CLIENT_ERROR", status: "ERR" }
+  ) => {
+    setErrorMessage(msg);
+    setErrorDetail(detail);
+  };
+
+  // --- MUAT SESI DARI session_bluefox ---
+  const loadSessions = useCallback(async () => {
+    if (!userId) return;
+    const { data, error } = await supabase
+      .from("session_bluefox")
+      .select("id, user_id, title, created_at, updated_at")
+      .eq("user_id", userId)
+      .order("updated_at", { ascending: false });
+
+    if (error) {
+      setStructuredError(`Gagal memuat daftar sesi: ${error.message}`, {
+        stage: "DB_SELECT_SESSION",
+        status: "DB_ERR",
+        raw: error.message,
+      });
+      return;
+    }
+
+    const list = (data || []) as SessionBluefox[];
+    setSessions(list);
+
+    if (!activeSessionId && list.length > 0) {
+      setActiveSessionId(list[0].id);
+    }
+  }, [supabase, userId, activeSessionId]);
+
+  // --- MUAT PESAN DARI message_bluefox ---
+  const loadMessages = useCallback(
+    async (sessionId: string) => {
+      if (!sessionId) {
+        setMessages([]);
+        return;
+      }
+
+      const { data, error } = await supabase
+        .from("message_bluefox")
+        .select(
+          "id, session_id, user_message, ai_response, attachments, created_at, bluefox_code, image_url"
+        )
+        .eq("session_id", sessionId)
+        .order("created_at", { ascending: true });
+
+      if (error) {
+        setStructuredError(`Gagal memuat pesan sesi: ${error.message}`, {
+          stage: "DB_SELECT_MESSAGE",
+          status: "DB_ERR",
+          raw: error.message,
+        });
+        return;
+      }
+
+      setMessages((data || []) as MessageBluefox[]);
+    },
+    [supabase]
+  );
+
+  useEffect(() => {
+    loadSessions();
+  }, [loadSessions]);
+
+  useEffect(() => {
+    if (activeSessionId) {
+      loadMessages(activeSessionId);
+    }
+  }, [activeSessionId, loadMessages]);
+
+  // --- PANGGIL EDGE FUNCTION bluefox-live ---
+  const callEdgeFunction = useCallback(
+    async (payload: FormData | Record<string, unknown>) => {
+      const isForm = payload instanceof FormData;
+      const res = await fetch(edgeFunctionUrl, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${supabaseAnonKey}`,
+          apikey: supabaseAnonKey,
+          ...(isForm ? {} : { "Content-Type": "application/json" }),
+        },
+        body: isForm ? payload : JSON.stringify(payload),
+      });
+
+      const rawText = await res.text();
+      let parsedJson: Record<string, unknown> = {};
+      try {
+        parsedJson = JSON.parse(rawText);
+      } catch {
+        parsedJson = {
+          success: false,
+          error: rawText || `HTTP ${res.status}`,
+          error_detail: {
+            stage: "RESPONSE_PARSE",
+            status: res.status,
+            raw: rawText,
+          },
+        };
+      }
+
+      if (!res.ok || parsedJson.success === false) {
+        return {
+          ok: false as const,
+          error: String(parsedJson.error || `Gagal dengan status HTTP ${res.status}`),
+          detail: (parsedJson.error_detail as ErrorDetailPayload) || {
+            stage: "EDGE_HTTP_ERROR",
+            status: res.status,
+            raw: rawText,
+          },
+          data: parsedJson,
+        };
+      }
+
+      return {
+        ok: true as const,
+        data: parsedJson,
+      };
+    },
+    [edgeFunctionUrl, supabaseAnonKey]
+  );
+
+  const handleCreateNewSession = async () => {
+    clearError();
+    const res = await callEdgeFunction({
+      action: "start_session",
+      user_id: userId,
+      title: "Percakapan Baru",
+    });
+
+    if (!res.ok) {
+      setStructuredError(res.error, res.detail);
+      return;
+    }
+
+    const createdId = String(res.data.session_id || "");
+    if (createdId) {
+      await loadSessions();
+      setActiveSessionId(createdId);
+      setMessages([]);
+    }
+  };
+
+  const stopAudioPlayback = () => {
+    if (currentAudioRef.current) {
+      currentAudioRef.current.pause();
+      currentAudioRef.current.currentTime = 0;
+      currentAudioRef.current = null;
+    }
+  };
+
+  const cleanupMicrophone = () => {
+    if (silenceTimerRef.current) {
+      window.clearTimeout(silenceTimerRef.current);
+      silenceTimerRef.current = null;
+    }
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+      try {
+        mediaRecorderRef.current.stop();
+      } catch {
+        // Abaikan jika sudah berhenti
+      }
+    }
+    mediaRecorderRef.current = null;
+
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((track) => track.stop());
+      mediaStreamRef.current = null;
+    }
+    if (audioContextRef.current) {
+      audioContextRef.current.close().catch(() => {});
+      audioContextRef.current = null;
+    }
+    analyserRef.current = null;
+  };
+
+  // --- MULAI MENDENGARKAN + DETEKSI JEDA BICARA ---
+  const startListeningTurn = useCallback(async () => {
+    if (!isLiveActiveRef.current || isMutedRef.current) return;
+
+    try {
+      stopAudioPlayback();
+      audioChunksRef.current = [];
+      hasSpokenRef.current = false;
+
+      if (!mediaStreamRef.current) {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        mediaStreamRef.current = stream;
+      }
+
+      const stream = mediaStreamRef.current;
+      const recorder = new MediaRecorder(stream);
+      mediaRecorderRef.current = recorder;
+
+      recorder.ondataavailable = (event) => {
+        if (event.data && event.data.size > 0) {
+          audioChunksRef.current.push(event.data);
+        }
+      };
+
+      recorder.onstop = async () => {
+        if (silenceTimerRef.current) {
+          window.clearTimeout(silenceTimerRef.current);
+          silenceTimerRef.current = null;
+        }
+
+        const audioBlob = new Blob(audioChunksRef.current, {
+          type: recorder.mimeType || "audio/webm",
+        });
+
+        if (!isLiveActiveRef.current) return;
+
+        if (!hasSpokenRef.current || audioBlob.size < 800) {
+          if (isLiveActiveRef.current && !isMutedRef.current) {
+            startListeningTurn();
+          }
+          return;
+        }
+
+        await sendTurnToEdge(audioBlob);
+      };
+
+      recorder.start();
+      setLiveState("LISTENING");
+      setStatusLabel("Mendengarkan suara Anda...");
+
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const ctx = new AudioCtx();
+      audioContextRef.current = ctx;
+      const source = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 512;
+      source.connect(analyser);
+      analyserRef.current = analyser;
+
+      const dataArray = new Uint8Array(analyser.frequencyBinCount);
+      const SILENCE_THRESHOLD = 14;
+      const SILENCE_DURATION_MS = 1500;
+
+      const monitorVolume = () => {
+        if (
+          !isLiveActiveRef.current ||
+          !analyserRef.current ||
+          !mediaRecorderRef.current ||
+          mediaRecorderRef.current.state !== "recording"
+        ) {
+          return;
+        }
+
+        analyserRef.current.getByteFrequencyData(dataArray);
+        let sum = 0;
+        for (let i = 0; i < dataArray.length; i++) {
+          sum += dataArray[i];
+        }
+        const avgVolume = sum / dataArray.length;
+
+        if (avgVolume > SILENCE_THRESHOLD) {
+          hasSpokenRef.current = true;
+          if (silenceTimerRef.current) {
+            window.clearTimeout(silenceTimerRef.current);
+            silenceTimerRef.current = null;
+          }
+        } else if (hasSpokenRef.current && !silenceTimerRef.current) {
+          silenceTimerRef.current = window.setTimeout(() => {
+            if (mediaRecorderRef.current && mediaRecorderRef.current.state === "recording") {
+              mediaRecorderRef.current.stop();
+            }
+          }, SILENCE_DURATION_MS);
+        }
+
+        requestAnimationFrame(monitorVolume);
+      };
+
+      requestAnimationFrame(monitorVolume);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Gagal mengakses mikrofon";
+      setStructuredError(msg, {
+        stage: "MIC_PERMISSION",
+        status: "ERR",
+        raw: msg,
+      });
+      setLiveState("IDLE");
+    }
+  }, []);
+
+  // --- KIRIM AUDIO GILIRAN KE EDGE FUNCTION ---
+  const sendTurnToEdge = async (audioBlob: Blob) => {
+    const targetSessionId = activeSessionId;
+    if (!targetSessionId) return;
+
+    setLiveState("PROCESSING");
+    setStatusLabel("Memproses transkrip, jawaban AI, dan suara s3-pro-free...");
+
+    const formData = new FormData();
+    formData.append("action", "turn");
+    formData.append("session_id", targetSessionId);
+    formData.append("user_id", userId);
+    formData.append("llm_model", llmModel);
+    formData.append("stt_model", sttModel);
+    formData.append("tts_model", TTS_MODEL_DEFAULT);
+    formData.append("audio", audioBlob, "turn-audio.webm");
+
+    const res = await callEdgeFunction(formData);
+
+    // Selalu muat ulang sesi & pesan agar teks yang tersimpan tetap tampil di chat biasa
+    await loadSessions();
+    await loadMessages(targetSessionId);
+
+    if (!res.ok) {
+      setStructuredError(res.error, res.detail);
+      if (isLiveActiveRef.current && !isMutedRef.current) {
+        startListeningTurn();
+      } else {
+        setLiveState("IDLE");
+        setStatusLabel("Siap memulai sesi Live");
+      }
+      return;
+    }
+
+    const transcriptText = String(res.data.transcript || "");
+    const responseText = String(res.data.response_text || "");
+    const audioBase64 = String(res.data.audio_base64 || "");
+    const audioMime = String(res.data.audio_content_type || "audio/mpeg");
+
+    setLiveTranscriptPreview(transcriptText);
+    setLiveResponsePreview(responseText);
+
+    if (!isLiveActiveRef.current) {
+      setLiveState("IDLE");
+      return;
+    }
+
+    if (audioBase64) {
+      setLiveState("SPEAKING");
+      setStatusLabel("Bluefox sedang berbicara...");
+
+      const cleanMime = audioMime.includes("audio/") ? audioMime.split(";")[0] : "audio/mpeg";
+      const audioSrc = `data:${cleanMime};base64,${audioBase64}`;
+      const audioEl = new Audio(audioSrc);
+      currentAudioRef.current = audioEl;
+
+      audioEl.onended = () => {
+        currentAudioRef.current = null;
+        if (isLiveActiveRef.current && !isMutedRef.current) {
+          startListeningTurn();
+        } else {
+          setLiveState("IDLE");
+          setStatusLabel("Selesai memutar balasan");
+        }
+      };
+
+      audioEl.onerror = () => {
+        currentAudioRef.current = null;
+        if (isLiveActiveRef.current && !isMutedRef.current) {
+          startListeningTurn();
+        } else {
+          setLiveState("IDLE");
+        }
+      };
+
+      try {
+        await audioEl.play();
+      } catch {
+        if (isLiveActiveRef.current && !isMutedRef.current) {
+          startListeningTurn();
+        } else {
+          setLiveState("IDLE");
+        }
+      }
+    } else if (isLiveActiveRef.current && !isMutedRef.current) {
+      startListeningTurn();
+    }
+  };
+
+  // --- BUKA MODE LIVE ---
+  const handleOpenLive = async () => {
+    clearError();
+    let sessionToUse = activeSessionId;
+
+    if (!sessionToUse) {
+      const startRes = await callEdgeFunction({
+        action: "start_session",
+        user_id: userId,
+        title: "Live Voice",
+      });
+
+      if (!startRes.ok) {
+        setStructuredError(startRes.error, startRes.detail);
+        return;
+      }
+      sessionToUse = String(startRes.data.session_id || "");
+      setActiveSessionId(sessionToUse);
+      await loadSessions();
+    }
+
+    isLiveActiveRef.current = true;
+    setIsLiveOpen(true);
+    setIsMuted(false);
+    await startListeningTurn();
+  };
+
+  // --- TUTUP MODE LIVE (SESI & PESAN TETAP TERSIMPAN) ---
+  const handleCloseLive = async () => {
+    const closingSessionId = activeSessionId;
+    isLiveActiveRef.current = false;
+    cleanupMicrophone();
+    stopAudioPlayback();
+    setIsLiveOpen(false);
+    setLiveState("IDLE");
+    setStatusLabel("Mode Live ditutup. Sesi tersimpan di riwayat chat.");
+
+    if (closingSessionId) {
+      await callEdgeFunction({
+        action: "end_session",
+        session_id: closingSessionId,
+      });
+      await loadSessions();
+      await loadMessages(closingSessionId);
+    }
+  };
+
+  const handleInterruptOrOrbClick = () => {
+    if (liveState === "SPEAKING") {
+      stopAudioPlayback();
+      if (isLiveActiveRef.current && !isMutedRef.current) {
+        startListeningTurn();
+      }
+      return;
+    }
+
+    if (liveState === "IDLE" && isLiveActiveRef.current && !isMutedRef.current) {
+      startListeningTurn();
+    }
+  };
+
+  const handleToggleMute = () => {
+    const nextMuted = !isMuted;
+    setIsMuted(nextMuted);
+    if (nextMuted) {
+      cleanupMicrophone();
+      stopAudioPlayback();
+      setLiveState("IDLE");
+      setStatusLabel("Mikrofon dimatikan");
+    } else if (isLiveActiveRef.current) {
+      startListeningTurn();
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      isLiveActiveRef.current = false;
+      cleanupMicrophone();
+      stopAudioPlayback();
+    };
+  }, []);
+
+  const activeSession = sessions.find((s) => s.id === activeSessionId) || null;
+
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col md:flex-row">
+      {/* --- SIDEBAR SESI (session_bluefox) --- */}
+      <aside className="w-full md:w-72 border-b md:border-b-0 md:border-r border-slate-800 bg-slate-900/70 p-4 flex flex-col gap-3">
+        <div className="flex items-center justify-between">
+          <span className="text-sm font-semibold tracking-wide text-slate-200">
+            Sesi Bluefox
+          </span>
+          <button
+            type="button"
+            onClick={handleCreateNewSession}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 transition"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Sesi Baru
+          </button>
+        </div>
+
+        <div className="flex flex-col gap-1.5 max-h-60 md:max-h-[70vh] overflow-y-auto">
+          {sessions.length === 0 ? (
+            <p className="text-xs text-slate-400 py-4 text-center">
+              Belum ada sesi percakapan.
+            </p>
+          ) : (
+            sessions.map((sess) => {
+              const selected = sess.id === activeSessionId;
+              return (
+                <button
+                  key={sess.id}
+                  type="button"
+                  onClick={() => setActiveSessionId(sess.id)}
+                  className={`w-full text-left rounded-xl px-3 py-2.5 text-xs transition border ${
+                    selected
+                      ? "bg-indigo-600/20 border-indigo-500/60 text-white"
+                      : "bg-slate-900/60 border-slate-800 text-slate-300 hover:bg-slate-800/70"
+                  }`}
+                >
+                  <div className="font-medium truncate">{sess.title || "Percakapan Baru"}</div>
+                  <div className="text-[11px] text-slate-400 mt-0.5">
+                    {new Date(sess.updated_at || sess.created_at).toLocaleString("id-ID")}
+                  </div>
+                </button>
+              );
+            })
+          )}
+        </div>
+      </aside>
+
+      {/* --- AREA CHAT BIASA & KONTROL LIVE --- */}
+      <main className="flex-1 flex flex-col justify-between p-4 md:p-6">
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
+            <div>
+              <h1 className="text-base font-semibold text-white">
+                {activeSession ? activeSession.title : "Bluefox Chat & Live"}
+              </h1>
+              <p className="text-xs text-slate-400">
+                Model aktif: <span className="text-indigo-300">{llmModel}</span> | Suara:{" "}
+                <span className="text-indigo-300">{TTS_MODEL_DEFAULT}</span>
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowModelPanel((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-800 transition"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                Pilih Model
+              </button>
+
+              <button
+                type="button"
+                onClick={handleOpenLive}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 px-4 py-2 text-xs font-semibold text-white hover:opacity-95 transition"
+              >
+                <Radio className="h-3.5 w-3.5" />
+                Mulai Live
+              </button>
+            </div>
+          </div>
+
+          {/* Panel Pilihan Model LLM & STT (Tanpa Pilihan Model Suara) */}
+          {showModelPanel && (
+            <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">Model LLM</label>
+                <select
+                  value={llmModel}
+                  onChange={(e) => setLlmModel(e.target.value)}
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-100"
+                >
+                  {LLM_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">Model STT</label>
+                <select
+                  value={sttModel}
+                  onChange={(e) => setSttModel(e.target.value)}
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-100"
+                >
+                  {STT_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          )}
+
+          {/* Banner Detail Error */}
+          {(errorMessage || errorDetail) && (
+            <div className="rounded-2xl border border-red-500/40 bg-red-950/75 p-4 text-red-100">
+              <div className="flex items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold uppercase">
+                    <span className="inline-flex items-center gap-1 rounded bg-red-500/30 px-2 py-0.5 text-red-200">
+                      <AlertTriangle className="h-3 w-3" />
+                      HTTP {errorDetail?.status ?? "ERR"}
+                    </span>
+                    <span className="rounded bg-white/10 px-2 py-0.5 text-red-100">
+                      {errorDetail?.stage || "ERROR"}
+                    </span>
+                    {errorDetail?.saved_to_db && (
+                      <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-emerald-200">
+                        Teks Tersimpan di DB
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs font-medium text-white">{errorMessage}</p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={clearError}
+                  className="rounded-lg p-1 text-red-200 hover:bg-white/10"
+                  aria-label="Tutup error"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {(errorDetail?.parsed || errorDetail?.raw) && (
+                <pre className="mt-2.5 max-h-40 overflow-auto rounded-xl bg-black/50 p-3 font-mono text-[11px] text-red-200">
+                  {errorDetail?.parsed
+                    ? JSON.stringify(errorDetail.parsed, null, 2)
+                    : errorDetail?.raw}
+                </pre>
+              )}
+            </div>
+          )}
+
+          {/* Daftar Pesan di Chat Biasa (message_bluefox) */}
+          <div className="space-y-4 max-h-[62vh] overflow-y-auto pr-1">
+            {messages.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-slate-800 p-8 text-center text-xs text-slate-400">
+                Belum ada pesan pada sesi ini. Tekan <span className="text-slate-200">Mulai Live</span> untuk mulai berbicara.
+              </div>
+            ) : (
+              messages.map((item) => (
+                <div key={item.id} className="space-y-2">
+                  <div className="flex justify-end">
+                    <div className="max-w-[82%] rounded-2xl bg-indigo-600/90 px-4 py-2.5 text-xs text-white">
+                      {item.user_message}
+                    </div>
+                  </div>
+                  <div className="flex justify-start">
+                    <div className="max-w-[82%] rounded-2xl border border-slate-800 bg-slate-900 px-4 py-2.5 text-xs text-slate-100 leading-relaxed">
+                      {item.ai_response}
+                    </div>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </main>
+
+      {/* --- OVERLAY MODE LIVE --- */}
+      {isLiveOpen && (
+        <div className="fixed inset-0 z-50 flex flex-col justify-between bg-gradient-to-b from-slate-950 via-indigo-950/90 to-slate-950 p-5 text-white backdrop-blur-xl">
+          <div className="flex items-center justify-between">
+            <div>
+              <div className="flex items-center gap-2 text-sm font-semibold">
+                <span className="h-2.5 w-2.5 rounded-full bg-emerald-400 animate-pulse" />
+                <span>Bluefox Live</span>
+              </div>
+              <p className="text-xs text-slate-300">
+                Model: {llmModel} | TTS: {TTS_MODEL_DEFAULT}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleCloseLive}
+              className="rounded-full border border-white/15 bg-white/10 p-2 text-slate-200 hover:bg-white/20"
+              aria-label="Tutup tampilan Live"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="flex flex-col items-center justify-center gap-6 my-auto">
+            <button
+              type="button"
+              onClick={handleInterruptOrOrbClick}
+              className={`relative flex h-36 w-36 items-center justify-center rounded-full border transition-all duration-300 ${
+                liveState === "LISTENING"
+                  ? "border-sky-400/70 bg-sky-500/20 scale-105 shadow-[0_0_50px_rgba(56,189,248,0.35)]"
+                  : liveState === "PROCESSING"
+                  ? "border-amber-400/70 bg-amber-500/20 animate-pulse"
+                  : liveState === "SPEAKING"
+                  ? "border-purple-400/80 bg-purple-500/25 scale-110 shadow-[0_0_60px_rgba(168,85,247,0.45)]"
+                  : "border-slate-600 bg-slate-800/60"
+              }`}
+              aria-label="Kontrol suara Bluefox Live"
+            >
+              {liveState === "SPEAKING" ? (
+                <Volume2 className="h-11 w-11 text-purple-200" />
+              ) : isMuted ? (
+                <MicOff className="h-11 w-11 text-slate-400" />
+              ) : (
+                <Mic className="h-11 w-11 text-sky-200" />
+              )}
+            </button>
+
+            <div className="text-center space-y-1">
+              <div className="text-sm font-medium text-white">{statusLabel}</div>
+              <div className="text-xs text-slate-300">
+                {liveState === "SPEAKING"
+                  ? "Tekan orb untuk menyela dan langsung berbicara"
+                  : "Jeda 1.5 detik akan mengirim suara otomatis"}
+              </div>
+            </div>
+
+            {showLiveTranscript && (liveTranscriptPreview || liveResponsePreview) && (
+              <div className="w-full max-w-xl rounded-2xl border border-white/15 bg-black/40 p-4 space-y-2 text-xs backdrop-blur-md">
+                {liveTranscriptPreview && (
+                  <div>
+                    <span className="font-semibold text-sky-300">Anda: </span>
+                    <span className="text-slate-100">{liveTranscriptPreview}</span>
+                  </div>
+                )}
+                {liveResponsePreview && (
+                  <div>
+                    <span className="font-semibold text-purple-300">Bluefox: </span>
+                    <span className="text-slate-100">{liveResponsePreview}</span>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center justify-center gap-4 pb-2">
+            <button
+              type="button"
+              onClick={handleToggleMute}
+              className={`flex h-12 w-12 items-center justify-center rounded-full border transition ${
+                isMuted
+                  ? "border-amber-400/60 bg-amber-500/20 text-amber-200"
+                  : "border-white/15 bg-white/10 text-white hover:bg-white/20"
+              }`}
+              aria-label={isMuted ? "Aktifkan mikrofon" : "Bisukan mikrofon"}
+            >
+              {isMuted ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowLiveTranscript((prev) => !prev)}
+              className={`flex h-12 w-12 items-center justify-center rounded-full border transition ${
+                showLiveTranscript
+                  ? "border-indigo-400/60 bg-indigo-500/25 text-indigo-200"
+                  : "border-white/15 bg-white/10 text-slate-300 hover:bg-white/20"
+              }`}
+              aria-label="Toggle transkrip"
+            >
+              <MessageSquare className="h-5 w-5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={handleCloseLive}
+              className="flex h-12 w-12 items-center justify-center rounded-full bg-red-600 text-white hover:bg-red-500 transition"
+              aria-label="Akhiri sesi Live"
+            >
+              <PhoneOff className="h-5 w-5" />
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
