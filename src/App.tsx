@@ -5,7 +5,7 @@ import { ChatInput } from './components/ChatInput';
 import { LandingPage } from './components/LandingPage';
 import { LoginPage } from './components/LoginPage';
 import { VerifyPage } from './components/VerifyPage';
-import { Sparkles, ChevronDown, ChevronUp, Cpu, Layers, Menu, Store, Globe, Settings, LogOut, Brain, Zap, Download, Search, ArrowDown, Loader2, Eye, EyeOff, Lock, Check, Pin, PinOff, Trash2, MoreVertical, X, RotateCcw, SlidersHorizontal, Sliders, Copy, Image as ImageIcon, SquarePen, Home, Share2, Film, Users, Maximize2, Minimize2 } from 'lucide-react';
+import { Sparkles, ChevronDown, ChevronUp, Cpu, Layers, Menu, Store, Globe, Settings, LogOut, Brain, Zap, Download, Search, ArrowDown, ArrowRight, Loader2, Eye, EyeOff, Lock, Check, Pin, PinOff, Trash2, MoreVertical, X, RotateCcw, SlidersHorizontal, Sliders, Copy, Link2, Image as ImageIcon, SquarePen, Home, Share2, Film, Users, Maximize2, Minimize2 } from 'lucide-react';
 import { cn } from './lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
 import { SplashScreen } from './components/SplashScreen';
@@ -4439,56 +4439,47 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
     });
 
     try {
-      let createdRoom: { id: string } | null = null;
-      const payloads: Record<string, any>[] = [
-        { host_id: user.id },
-        { created_by: user.id },
-        {},
-      ];
-
-      let lastErr: any = null;
-      for (const payload of payloads) {
-        const { data, error } = await supabase
-          .from('live_chat_rooms')
-          .insert([payload])
-          .select('id')
-          .single();
-        if (!error && data?.id) {
-          createdRoom = data as { id: string };
-          break;
-        }
-        lastErr = error;
-      }
-
-      if (!createdRoom?.id) {
-        throw lastErr || new Error('Gagal membuat room Live Chat');
-      }
-
       const displayName =
         (user.user_metadata?.display_name as string | undefined) ||
         (user.user_metadata?.full_name as string | undefined) ||
         (user.user_metadata?.name as string | undefined) ||
         user.name ||
         user.email?.split('@')[0] ||
-        'Host';
+        undefined;
 
-      const { error: memberErr } = await supabase.from('live_chat_members').insert({
-        room_id: createdRoom.id,
-        user_id: user.id,
-        display_name: displayName,
-        role: 'host',
-      });
+      const { data, error } = await supabase.functions.invoke(
+        'create-live-chat-room',
+        {
+          body: displayName ? { display_name: displayName } : {},
+        }
+      );
 
-      if (memberErr && (memberErr as any)?.code !== '23505') {
-        console.warn('Info insert host live_chat_members:', memberErr);
+      if (error || !data?.success) {
+        let serverErrorMsg: string | undefined = data?.error;
+        if (
+          !serverErrorMsg &&
+          (error as any)?.context &&
+          typeof (error as any).context.json === 'function'
+        ) {
+          try {
+            const parsed = await (error as any).context.json();
+            if (parsed?.error) serverErrorMsg = String(parsed.error);
+          } catch {}
+        }
+        throw new Error(
+          serverErrorMsg || error?.message || 'Gagal membuat room Live Chat.'
+        );
       }
 
+      const createdRoomId = String(data.room_id || '');
       const origin = typeof window !== 'undefined' ? window.location.origin : 'https://bluefox.tmpa.my.id';
-      const inviteUrl = `${origin}/invite/live-chat/${encodeURIComponent(createdRoom.id)}`;
+      const inviteUrl = String(
+        data.invite_url || `${origin}/invite/live-chat/${encodeURIComponent(createdRoomId)}`
+      );
 
       setLiveChatPopup({
         isOpen: true,
-        roomId: createdRoom.id,
+        roomId: createdRoomId,
         inviteUrl,
         copied: false,
         error: null,
@@ -4500,7 +4491,10 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
         roomId: null,
         inviteUrl: '',
         copied: false,
-        error: 'Gagal membuat room dan tautan undangan. Silakan coba lagi.',
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Gagal membuat room dan tautan undangan. Silakan coba lagi.',
       });
     } finally {
       setIsCreatingLiveChat(false);
@@ -6431,8 +6425,13 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
               ) : (
                 <div className="space-y-4">
                   <div className="space-y-1.5">
-                    <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
-                      {lang === 'id' ? 'Tautan Undangan Room' : 'Room Invite Link'}
+                    <label className="flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300">
+                      <Link2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                      <span>
+                        {lang === 'id'
+                          ? `Link Undangan (ID: ${liveChatPopup.roomId})`
+                          : `Invite Link (ID: ${liveChatPopup.roomId})`}
+                      </span>
                     </label>
                     <div className="flex items-center gap-2">
                       <input
@@ -6481,9 +6480,10 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                     <button
                       type="button"
                       onClick={handleEnterGeneratedLiveChatRoom}
-                      className="flex-1 py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium transition-colors cursor-pointer"
+                      className="flex-1 py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                     >
-                      {lang === 'id' ? 'Masuk ke Room' : 'Enter Room'}
+                      <span>{lang === 'id' ? 'Masuk ke Room' : 'Enter Room'}</span>
+                      <ArrowRight className="w-4 h-4" />
                     </button>
                   </div>
                 </div>
