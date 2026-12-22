@@ -27,6 +27,7 @@ import {
   MAX_VIDEO_DURATION_SECONDS,
   MAX_AUDIO_DURATION_SECONDS,
 } from '../lib/mediaExtractor';
+import { ChatInputIceAnimation, ChatInputIceAnimationHandle } from './ChatInputIceAnimation';
 
 interface ChatInputProps {
   onSend: (message: string, media?: MediaAttachment[], motionModel?: string) => void;
@@ -222,6 +223,9 @@ export function ChatInput({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const popupRef = useRef<HTMLDivElement>(null);
+  const inputFormRef = useRef<HTMLFormElement>(null);
+  const inputContentRef = useRef<HTMLDivElement>(null);
+  const iceAnimRef = useRef<ChatInputIceAnimationHandle>(null);
 
   const isManuallyStoppedRef = useRef(false);
   const sessionFinalsRef = useRef<string>('');
@@ -1063,6 +1067,7 @@ export function ChatInput({
   }, [isMotionActive, onOpenMotionManual, isMotionAdmin]);
 
   const handleInputChange = (val: string) => {
+    iceAnimRef.current?.notifyActivity();
     // 1. Simpan draft prompt ke localStorage (berlaku hingga 15 menit)
     try {
       if (val.trim()) {
@@ -2144,7 +2149,10 @@ export function ChatInput({
         )}
 
         <form 
+          ref={inputFormRef}
           onSubmit={handleSubmit}
+          onPointerDown={() => iceAnimRef.current?.notifyActivity()}
+          onKeyDown={() => iceAnimRef.current?.notifyActivity()}
           className={cn(
             "relative z-10 flex flex-col rounded-2xl transition-all shadow-sm",
             isBlueRilis 
@@ -2215,7 +2223,7 @@ export function ChatInput({
             )}
           </AnimatePresence>
 
-          <div className="relative flex items-end w-full">
+          <div ref={inputContentRef} className="relative flex items-end w-full">
             {/* SATU TOMBOL NYATU (IKON LINK / CONNECTOR) - HILANG SAAT REKAM SUARA & TRANSCRIBING */}
             {!isRecording && !isTranscribing && (
               <div className="pl-2 pb-2 sm:pb-3 shrink-0 flex items-center justify-center">
@@ -2336,6 +2344,7 @@ export function ChatInput({
                     ref={textareaRef}
                     value={input}
                     onChange={(e) => handleInputChange(e.target.value)}
+                    onFocus={() => iceAnimRef.current?.notifyActivity()}
                     onKeyDown={handleKeyDown}
                     enterKeyHint="enter"
                     placeholder={
@@ -2548,6 +2557,27 @@ export function ChatInput({
         {isBlueRilis && (
           <div className="absolute bottom-0 inset-x-6 h-[1.5px] bg-gradient-to-r from-transparent via-blue-500/80 to-transparent blur-[0.5px] pointer-events-none" />
         )}
+
+        {/* Animasi es & musim dingin saat input prompt tidak disentuh selama 5 detik */}
+        <ChatInputIceAnimation
+          ref={iceAnimRef}
+          containerRef={inputFormRef}
+          contentRef={inputContentRef}
+          paused={
+            isLoading ||
+            isRecording ||
+            isTranscribing ||
+            isPopupOpen ||
+            isCommandModalOpen ||
+            isMcpModalOpen ||
+            isMotionModelOpen ||
+            isProcessingMedia ||
+            extractProgress.isOpen ||
+            Boolean(disabled)
+          }
+          idleDelayMs={5000}
+          isBlueRilis={isBlueRilis}
+        />
       </form>
       </div>
       <div className="text-center mt-2 text-xs text-slate-400 font-medium">
