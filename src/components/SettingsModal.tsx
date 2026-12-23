@@ -5,7 +5,7 @@ import {
   Camera, Clock, Calendar, Globe, Sparkles, Check,
   Key, Plus, Trash2, Eye, EyeOff, Copy, AlertCircle, Layers, ExternalLink, RotateCcw,
   HardDrive, AlertTriangle, Image as ImageIcon, Video as VideoIcon, Loader2,
-  Share2, GitFork, Pencil, Radio, Palette, Lock, Unlock, Zap, ChevronRight, AudioLines
+  Share2, GitFork, Pencil, Radio, Palette, Lock, Unlock, Zap, ChevronRight, AudioLines, Snowflake
 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { IntegrationsPage } from './IntegrationsPage';
@@ -50,7 +50,12 @@ import {
 } from '../lib/storageManager';
 import { UserGradientAvatar } from './UserGradientAvatar';
 import { PWAInstallButton } from './PWAInstallButton';
-import { GtaSeasonPassBanner } from './GtaSeasonPassBanner';
+import { FrostPassModal } from './FrostPassModal';
+import {
+  formatFrostXp,
+  FROST_PASS_EVENT,
+  getFrostLevelProgress,
+} from '../lib/frostPass';
 import {
   isGtaBuffActive,
   hasGtbLimit30Active,
@@ -144,6 +149,7 @@ export function SettingsModal({
   const canAccessSessionPass = hasSessionPassAccess(user);
   const hasNoLimit = isKonco ? false : (isDevMode || hasUnlimitedQuotaAccess(user));
   const [isSessionPassOpen, setIsSessionPassOpen] = useState<boolean>(false);
+  const [frostProgress, setFrostProgress] = useState(() => getFrostLevelProgress());
   const [gtaBuffActive, setGtaBuffActive] = useState<boolean>(() => isGtaBuffActive());
   const [gtbLimit30Active, setGtbLimit30Active] = useState<boolean>(() => hasGtbLimit30Active());
   const [activeDiscountPct, setActiveDiscountPct] = useState<number>(() => getActiveQuotaDiscountPercent());
@@ -167,10 +173,17 @@ export function SettingsModal({
       setActiveDiscountPct(getActiveQuotaDiscountPercent());
       setGtaBuffTimer(formatGtaBuffRemaining());
     };
+    const syncFrost = () => {
+      setFrostProgress(getFrostLevelProgress());
+    };
     window.addEventListener(GTA_SEASON_PASS_EVENT, syncBuff);
+    window.addEventListener(FROST_PASS_EVENT, syncFrost);
+    window.addEventListener('storage', syncFrost);
     const interval = setInterval(syncBuff, 1000);
     return () => {
       window.removeEventListener(GTA_SEASON_PASS_EVENT, syncBuff);
+      window.removeEventListener(FROST_PASS_EVENT, syncFrost);
+      window.removeEventListener('storage', syncFrost);
       clearInterval(interval);
     };
   }, []);
@@ -517,31 +530,25 @@ export function SettingsModal({
               <div className="w-full px-4 sm:px-6 md:px-8 pt-6 pb-10 max-w-2xl mx-auto">
                 {/* Settings Rows */}
                 <div className={cn("space-y-1.5", isWinter && "winter-settings-menu-list space-y-3")}>
-                  {/* 0. Session Pass GTB (Admin & Co-admin) */}
+                  {/* 0. Frost Pass (Admin, Co-admin & Konco) */}
                   {canAccessSessionPass && (
                     <button
                       onClick={() => setIsSessionPassOpen(true)}
-                      className="w-full text-left flex items-center justify-between gap-3 py-3.5 px-4 rounded-2xl border border-[#F36A78]/35 bg-gradient-to-r from-[#F36A78]/10 via-[#FF9B55]/10 to-[#FFB458]/15 hover:from-[#F36A78]/20 hover:to-[#FFB458]/25 active:scale-[0.99] transition-all cursor-pointer mb-1.5"
+                      className="w-full text-left flex items-center justify-between gap-3 py-3.5 px-4 rounded-2xl border border-sky-200/90 bg-gradient-to-r from-[#f6fbff] via-[#e4f3ff]/90 to-[#d4ecfd]/85 hover:from-[#edf7ff] hover:to-[#c8e6fc] active:scale-[0.99] transition-all cursor-pointer mb-1.5 backdrop-blur-sm shadow-2xs"
                     >
                       <div className="flex items-center gap-3.5">
-                        <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#3B146B] via-[#7B208F] to-[#C9349B] text-[#FFB458] flex items-center justify-center shrink-0 shadow-xs">
-                          <Zap size={18} strokeWidth={2.4} />
+                        <div className="w-10 h-10 rounded-xl bg-white/85 border border-sky-200 text-[#0f5c94] flex items-center justify-center shrink-0 shadow-2xs">
+                          <Snowflake size={19} strokeWidth={2.2} />
                         </div>
-                        <span className="text-[16px] font-extrabold text-[#3B146B] tracking-tight">
-                          Session Pass
+                        <span className="text-[16px] font-bold text-[#0b2545] tracking-tight">
+                          Frost Pass
                         </span>
                       </div>
                       <div className="flex items-center gap-2">
-                        {gtbLimit30Active ? (
-                          <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#3B146B] text-[#FFB458] border border-[#FFB458]/50">
-                            GTB Limit 30%
-                          </span>
-                        ) : gtaBuffActive ? (
-                          <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#3B146B] text-[#FFB458]">
-                            20% OFF
-                          </span>
-                        ) : null}
-                        <ChevronRight size={18} className="text-[#7B208F] shrink-0" />
+                        <span className="text-xs font-mono font-semibold text-[#255378] tabular-nums whitespace-nowrap">
+                          Lv. {frostProgress.level} · {formatFrostXp(frostProgress.totalXp)} XP
+                        </span>
+                        <ChevronRight size={18} className="text-[#0f5c94] shrink-0" />
                       </div>
                     </button>
                   )}
@@ -1132,16 +1139,16 @@ export function SettingsModal({
                             <span className="text-xs text-slate-500 font-medium">
                               {isAdmin
                                 ? (lang === 'id'
-                                    ? 'Akses penuh: @image, @motion, Session Pass & MCP'
-                                    : 'Full access: @image, @motion, Session Pass & MCP')
+                                    ? 'Akses penuh: @image, @motion, Frost Pass & MCP'
+                                    : 'Full access: @image, @motion, Frost Pass & MCP')
                                 : isCoAdmin
                                 ? (lang === 'id'
-                                    ? 'Akses: Session Pass GTB + Batas No Limit (Tanpa Batas)'
-                                    : 'Access: Session Pass GTB + Unlimited (No Limit)')
+                                    ? 'Akses: Frost Pass + Batas No Limit (Tanpa Batas)'
+                                    : 'Access: Frost Pass + Unlimited (No Limit)')
                                 : isKonco
                                 ? (lang === 'id'
-                                    ? 'Akses: Style winter 2026 bluefox, Session Pass & Diskon Limit 50% (Supabase)'
-                                    : 'Access: winter 2026 bluefox style, Session Pass & 50% Limit Discount (Supabase)')
+                                    ? 'Akses: Style winter 2026 bluefox, Frost Pass & Diskon Limit 50% (Supabase)'
+                                    : 'Access: winter 2026 bluefox style, Frost Pass & 50% Limit Discount (Supabase)')
                                 : (lang === 'id'
                                     ? 'Akses Taster aktif'
                                     : 'Taster access active')}
@@ -3036,8 +3043,8 @@ export function SettingsModal({
               </motion.div>
             )}
           </AnimatePresence>
-          {/* Full-screen Session Pass Modal (Admin & Co-admin) */}
-          <GtaSeasonPassBanner
+          {/* Full-screen Frost Pass Modal (Admin, Co-admin & Konco) */}
+          <FrostPassModal
             isOpen={isSessionPassOpen}
             onClose={() => setIsSessionPassOpen(false)}
             isAdmin={isAdmin}
