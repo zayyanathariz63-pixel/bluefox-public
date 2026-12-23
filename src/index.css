@@ -1269,3 +1269,152 @@ html[data-app-style="winter_2026_bluefox"] .winter-static-only {
   border-radius: 6px;
 }
 
+/* =====================================================================
+   FROST PASS & MINI GAME — Winter Ice UI (Zero backdrop-blur for Android)
+   Matched to user-supplied Frost Pass & Mini Game HTML designs
+   ===================================================================== */
+.frost-screen-bg {
+  background: linear-gradient(160deg, #ffffff 42%, #e8f5ff 74%, #d3ecfd 100%);
+  color: #0a2540;
+}
+
+.frost-drift {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 14vh;
+  background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20400%20100%22%20preserveAspectRatio%3D%22none%22%3E%3Cpath%20fill%3D%22%23e4f2fd%22%20d%3D%22M0%2045Q100%200%20210%2040T400%2025V100H0Z%22/%3E%3Cpath%20fill%3D%22%23fff%22%20d%3D%22M0%2070Q120%2035%20230%2068T400%2055V100H0Z%22/%3E%3C/svg%3E") center/100% 100% no-repeat;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.frost-flake {
+  position: fixed;
+  top: -22px;
+  color: #8cc8f0;
+  line-height: 1;
+  pointer-events: none;
+  z-index: 4;
+  animation: frostFlakeFall linear infinite;
+  transform: translate3d(0, 0, 0);
+}
+
+@keyframes frostFlakeFall {
+  to {
+    transform: translate3d(28px, 108vh, 0) rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .frost-flake {
+    display: none;
+  }
+}
+
+.frost-header {
+  position: relative;
+  background: #f8fcff;
+  border-bottom: 1px solid #d8ecf9;
+}
+
+.frost-header::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 17px;
+  background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20200%2026%22%20preserveAspectRatio%3D%22none%22%3E%3Cpath%20fill%3D%22%23d3efff%22%20stroke%3D%22%2385c0ea%22%20stroke-width%3D%22.6%22%20d%3D%22M0%200H200L192%203%20188%2018%20184%203%20166%204%20162%2011%20158%203%20132%203%20127%2024%20122%203%20100%204%2096%2013%2092%203%2070%203%2066%2020%2061%203%2042%204%2038%2010%2034%203%2016%203%2012%2017%208%203Z%22/%3E%3C/svg%3E") left top/130px 100% repeat-x;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.frost-heading {
+  color: #ffffff;
+  -webkit-text-stroke: 3.5px #174a73;
+  paint-order: stroke fill;
+  text-shadow: 0 2px 0 #a9dcfa, 0 0 9px #bfe7ff;
+}
+
+.frost-heading-sm {
+  color: #0f3a63;
+  text-shadow: 0 1px 0 #bfe4fc, 0 0 8px #cdeeff;
+}
+
+.frost-snow-badge {
+  border-radius: 9999px;
+  background: #ffffff;
+  box-shadow: 0 0 10px #4dbdff;
+}
+
+.frost-icon-btn {
+  background: #fbfdff;
+  border: 1.5px solid #ffffff;
+  color: #0a2540;
+  box-shadow: 0 0 10px rgba(111, 198, 255, 0.65), inset 0 0 7px #bfe7ff;
+}
+
+.frost-icon-btn:active {
+  background: #eef7ff;
+  transform: scale(0.96);
+}
+
+.frost-cta-btn {
+  position: relative;
+  overflow: visible;
+  background: linear-gradient(135deg, #105c92, #2f8fcb);
+  border: 1.5px solid #ffffff;
+  color: #ffffff;
+  box-shadow: 0 0 12px rgba(111, 198, 255, 0.62), inset 0 0 8px rgba(191, 231, 255, 0.48);
+}
+
+.frost-cta-btn:active {
+  background: linear-gradient(135deg, #0c4a77, #2374a8);
+  transform: scale(0.98);
+}
+
+.frost-cta-btn::after {
+  content: "";
+  position: absolute;
+  left: 12%;
+  right: 12%;
+  top: 96%;
+  height: 10px;
+  background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20200%2026%22%20preserveAspectRatio%3D%22none%22%3E%3Cpath%20fill%3D%22%23d3efff%22%20stroke%3D%22%2385c0ea%22%20stroke-width%3D%22.6%22%20d%3D%22M0%200H200L192%203%20188%2018%20184%203%20166%204%20162%2011%20158%203%20132%203%20127%2024%20122%203%20100%204%2096%2013%2092%203%2070%203%2066%2020%2061%203%2042%204%2038%2010%2034%203%2016%203%2012%2017%208%203Z%22/%3E%3C/svg%3E") center/100% 100% no-repeat;
+  pointer-events: none;
+}
+
+.frost-card {
+  position: relative;
+  border: 1.5px solid #ffffff;
+  background: linear-gradient(135deg, #ffffff 45%, #e6f5ff);
+  box-shadow: 0 4px 14px rgba(59, 130, 198, 0.17), inset 0 0 18px rgba(191, 228, 255, 0.6);
+}
+
+.frost-card::before {
+  content: "";
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  top: -9px;
+  height: 21px;
+  background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20400%2044%22%20preserveAspectRatio%3D%22none%22%3E%3Cpath%20fill%3D%22%23fff%22%20stroke%3D%22%23b9dcf5%22%20stroke-width%3D%221.5%22%20d%3D%22M2%2030Q0%2012%2024%2013Q55-1%20100%2010Q140%2018%20185%207Q235-1%20280%2013Q330%2019%20370%208Q398%208%20398%2030Q385%2024%20372%2027Q360%2042%20348%2027Q300%2020%20270%2029Q255%2038%20240%2027Q180%2019%20130%2028Q112%2043%2096%2028Q60%2021%2036%2027Q22%2038%2012%2027Z%22/%3E%3C/svg%3E") center/100% 100% no-repeat;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.frost-bar {
+  box-shadow: 0 0 9px #9ad6ff;
+}
+
+.frost-node-dot {
+  box-shadow: 0 0 10px rgba(111, 198, 255, 0.55), inset 0 0 7px #bfe7ff;
+}
+
+.frost-node-dot-now {
+  background: #105c92;
+  color: #ffffff;
+  border: 4px solid #a9d8f5;
+  box-shadow: 0 6px 16px rgba(16, 92, 146, 0.34);
+}

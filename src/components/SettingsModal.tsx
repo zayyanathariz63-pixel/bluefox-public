@@ -2760,13 +2760,13 @@ export function SettingsModal({
                                   {isKonco ? '2. winter 2026 bluefox' : '3. winter 2026 bluefox'}
                                 </h4>
                                 <span className="text-[10px] font-bold bg-[#e0f2fd] text-[#17577c] border border-[#73b4da] px-2 py-0.5 rounded-full font-mono">
-                                  Admin &amp; Konco
+                                  Admin, Konco &amp; Lv. 10
                                 </span>
                               </div>
                               <p className={cn("text-xs mt-1.5 leading-relaxed", isBlueRilis ? "text-slate-300" : isWinter ? "text-[#285a78]" : "text-slate-600")}>
                                 {lang === 'id'
-                                  ? 'Seluruh antarmuka berubah menjadi musim dingin beku dengan embun es, garis retakan statis, dan warna biru salju tanpa animasi. Khusus badge Admin & Konco tanpa perlu kode redeem.'
-                                  : 'Transforms the entire UI into a cold, static frozen winter look with frost borders, subtle ice cracks, and snow-blue surfaces without animations. Exclusive to Admin & Konco badges without redeem code.'}
+                                  ? 'Seluruh antarmuka berubah menjadi musim dingin beku dengan embun es, garis retakan statis, dan warna biru salju tanpa animasi. Terbuka untuk Admin, Konco, atau setelah menyelesaikan Frost Pass Level 10.'
+                                  : 'Transforms the entire UI into a cold, static frozen winter look with frost borders, subtle ice cracks, and snow-blue surfaces without animations. Unlocked for Admin, Konco, or by completing Frost Pass Level 10.'}
                               </p>
                             </div>
                           </div>

@@ -178,7 +178,7 @@ function loop(kini){
         if(wave<5)setTimeout(mulaiWave,1500);
         else setTimeout(()=>{
           $('menu').hidden=false;$('buat').hidden=true;$('menu').children[0].textContent='You win!';$('menu').children[1].textContent=`You cleared 5 waves with ${lempar} throws.`;$('mulai').textContent='Play again';
-          try{window.parent&&window.parent.postMessage({type:'FROST_GAME_RESULT',gameId:'snowball',score:Math.max(100,600-lempar*8),xp:Math.max(150,420-lempar*5)},'*')}catch(e){}
+          try{window.parent&&window.parent.postMessage({type:'FROST_GAME_RESULT',gameId:'snowball',score:Math.max(100,600-lempar*8),won:true,xp:20},'*')}catch(e){}
         },1200);
       }
     }

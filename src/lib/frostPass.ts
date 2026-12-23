@@ -47,9 +47,40 @@ export const FROST_LEVEL_STEPS: FrostLevelStep[] = FROST_LEVEL_XP_REQUIREMENTS.r
 
 export const FROST_TOTAL_XP = FROST_LEVEL_STEPS[FROST_LEVEL_STEPS.length - 1].cumulativeEnd;
 
+// Cooldown per mini game (in milliseconds)
+export const FROST_GAME_COOLDOWNS_MS: Record<FrostMiniGameId, number> = {
+  snowball: 2 * 60 * 1000,   // 2 menit
+  goski: 10 * 60 * 1000,     // 10 menit
+  snowtower: 10 * 60 * 1000, // 10 menit
+  frostdash: 20 * 60 * 1000, // 20 menit
+};
+
+export const FROST_GAME_REWARD_META: Record<FrostMiniGameId, { xpLabel: string; cooldownLabel: string }> = {
+  snowball: { xpLabel: '20 XP', cooldownLabel: 'Jeda 2 menit' },
+  goski: { xpLabel: '50 XP', cooldownLabel: 'Jeda 10 menit' },
+  snowtower: { xpLabel: '40 XP (200 m) · 60 XP (300 m)', cooldownLabel: 'Jeda 10 menit' },
+  frostdash: { xpLabel: '70 XP', cooldownLabel: 'Jeda 20 menit' },
+};
+
+export function computeFrostGameXp(gameId: FrostMiniGameId, score: number, won: boolean): number {
+  switch (gameId) {
+    case 'snowball':
+      return won ? 20 : 0;
+    case 'goski':
+      return won || score >= 2000 ? 50 : 0;
+    case 'snowtower':
+      if (score >= 300) return 60;
+      if (score >= 200) return 40;
+      return 0;
+    case 'frostdash':
+      return won || score >= 3000 ? 70 : 0;
+  }
+}
+
 export interface FrostPassState {
   totalXp: number;
   bestScores: Record<FrostMiniGameId, number>;
+  lastPlayedAt: Record<FrostMiniGameId, number>;
   gamesPlayed: number;
   lastUpdatedAt: number;
 }
@@ -57,36 +88,62 @@ export interface FrostPassState {
 const STORAGE_KEY = 'tmpa_frost_pass_v1';
 export const FROST_PASS_EVENT = 'tmpa_frost_pass_updated';
 
+const DEFAULT_BEST_SCORES: Record<FrostMiniGameId, number> = {
+  snowball: 0,
+  goski: 0,
+  snowtower: 0,
+  frostdash: 0,
+};
+
+const DEFAULT_LAST_PLAYED: Record<FrostMiniGameId, number> = {
+  snowball: 0,
+  goski: 0,
+  snowtower: 0,
+  frostdash: 0,
+};
+
 const DEFAULT_STATE: FrostPassState = {
   totalXp: 0,
-  bestScores: {
-    snowball: 0,
-    goski: 0,
-    snowtower: 0,
-    frostdash: 0,
-  },
+  bestScores: DEFAULT_BEST_SCORES,
+  lastPlayedAt: DEFAULT_LAST_PLAYED,
   gamesPlayed: 0,
   lastUpdatedAt: 0,
 };
+
+function cloneDefaultState(): FrostPassState {
+  return {
+    ...DEFAULT_STATE,
+    bestScores: { ...DEFAULT_BEST_SCORES },
+    lastPlayedAt: { ...DEFAULT_LAST_PLAYED },
+  };
+}
 
 export function formatFrostXp(value: number): string {
   return Math.max(0, Math.floor(value)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 }
 
+export function formatFrostCooldown(ms: number): string {
+  const totalSec = Math.max(0, Math.ceil(ms / 1000));
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
 export function getFrostPassState(): FrostPassState {
   if (typeof window === 'undefined') {
-    return { ...DEFAULT_STATE, bestScores: { ...DEFAULT_STATE.bestScores } };
+    return cloneDefaultState();
   }
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      return { ...DEFAULT_STATE, bestScores: { ...DEFAULT_STATE.bestScores } };
+      return cloneDefaultState();
     }
     const parsed = JSON.parse(raw);
     const totalXp = typeof parsed.totalXp === 'number' && Number.isFinite(parsed.totalXp)
       ? Math.max(0, Math.floor(parsed.totalXp))
       : 0;
     const bs = parsed.bestScores || {};
+    const lp = parsed.lastPlayedAt || {};
     return {
       totalXp,
       bestScores: {
@@ -95,11 +152,17 @@ export function getFrostPassState(): FrostPassState {
         snowtower: Math.max(0, Math.floor(Number(bs.snowtower) || 0)),
         frostdash: Math.max(0, Math.floor(Number(bs.frostdash) || 0)),
       },
+      lastPlayedAt: {
+        snowball: Math.max(0, Math.floor(Number(lp.snowball) || 0)),
+        goski: Math.max(0, Math.floor(Number(lp.goski) || 0)),
+        snowtower: Math.max(0, Math.floor(Number(lp.snowtower) || 0)),
+        frostdash: Math.max(0, Math.floor(Number(lp.frostdash) || 0)),
+      },
       gamesPlayed: Math.max(0, Math.floor(Number(parsed.gamesPlayed) || 0)),
       lastUpdatedAt: typeof parsed.lastUpdatedAt === 'number' ? parsed.lastUpdatedAt : 0,
     };
   } catch {
-    return { ...DEFAULT_STATE, bestScores: { ...DEFAULT_STATE.bestScores } };
+    return cloneDefaultState();
   }
 }
 
@@ -112,6 +175,43 @@ function saveFrostPassState(next: FrostPassState): FrostPassState {
     // Ignore storage quota errors
   }
   return next;
+}
+
+export function getFrostGameCooldownRemaining(
+  gameId: FrostMiniGameId,
+  stateInput?: FrostPassState,
+  nowInput?: number
+): number {
+  const state = stateInput ?? getFrostPassState();
+  const now = typeof nowInput === 'number' ? nowInput : Date.now();
+  const last = state.lastPlayedAt?.[gameId] || 0;
+  if (last <= 0) return 0;
+  const elapsed = now - last;
+  const cooldown = FROST_GAME_COOLDOWNS_MS[gameId] || 0;
+  if (elapsed < 0) return cooldown;
+  return Math.max(0, cooldown - elapsed);
+}
+
+export function startFrostMiniGame(gameId: FrostMiniGameId): FrostPassState {
+  const current = getFrostPassState();
+  const now = Date.now();
+  const next: FrostPassState = {
+    ...current,
+    lastPlayedAt: {
+      ...current.lastPlayedAt,
+      [gameId]: now,
+    },
+    lastUpdatedAt: now,
+  };
+  return saveFrostPassState(next);
+}
+
+export function isFrostLevel10Unlocked(totalXpInput?: number): boolean {
+  const totalXp = Math.max(
+    0,
+    Math.floor(typeof totalXpInput === 'number' ? totalXpInput : getFrostPassState().totalXp)
+  );
+  return totalXp >= FROST_TOTAL_XP;
 }
 
 export interface FrostLevelProgress {
@@ -163,12 +263,20 @@ export function getFrostLevelProgress(totalXpInput?: number): FrostLevelProgress
 export function recordFrostMiniGameResult(
   gameId: FrostMiniGameId,
   score: number,
-  earnedXp: number
-): { state: FrostPassState; leveledUp: boolean; previousLevel: number; newLevel: number; xpAwarded: number } {
+  won: boolean
+): {
+  state: FrostPassState;
+  leveledUp: boolean;
+  previousLevel: number;
+  newLevel: number;
+  xpAwarded: number;
+  unlockedWinterNow: boolean;
+} {
   const current = getFrostPassState();
   const previousLevel = getFrostLevelProgress(current.totalXp).level;
-  const xpAwarded = Math.max(0, Math.floor(earnedXp));
+  const wasUnlocked = isFrostLevel10Unlocked(current.totalXp);
   const cleanScore = Math.max(0, Math.floor(score));
+  const xpAwarded = computeFrostGameXp(gameId, cleanScore, won);
 
   const nextTotalXp = Math.min(FROST_TOTAL_XP + 999999, current.totalXp + xpAwarded);
   const next: FrostPassState = {
@@ -177,25 +285,28 @@ export function recordFrostMiniGameResult(
       ...current.bestScores,
       [gameId]: Math.max(current.bestScores[gameId] || 0, cleanScore),
     },
+    lastPlayedAt: { ...current.lastPlayedAt },
     gamesPlayed: current.gamesPlayed + 1,
     lastUpdatedAt: Date.now(),
   };
 
   saveFrostPassState(next);
   const newLevel = getFrostLevelProgress(next.totalXp).level;
+  const unlockedWinterNow = !wasUnlocked && isFrostLevel10Unlocked(next.totalXp);
+
   return {
     state: next,
     leveledUp: newLevel > previousLevel,
     previousLevel,
     newLevel,
     xpAwarded,
+    unlockedWinterNow,
   };
 }
 
 export function resetFrostPassProgress(): FrostPassState {
   return saveFrostPassState({
-    ...DEFAULT_STATE,
-    bestScores: { ...DEFAULT_STATE.bestScores },
+    ...cloneDefaultState(),
     lastUpdatedAt: Date.now(),
   });
 }

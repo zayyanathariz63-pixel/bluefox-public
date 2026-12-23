@@ -55,7 +55,7 @@ export const APP_STYLES: StyleOption[] = [
     nameEn: 'winter 2026 bluefox',
     description: 'Tampilan musim dingin beku penuh embun es, permukaan kaca dingin, retakan es statis, dan palet biru salju tanpa animasi.',
     descriptionEn: 'Static frozen winter interface with frosted ice surfaces, crisp frost borders, subtle ice cracks, and cold snow-blue tones without animations.',
-    badge: 'Admin & Konco',
+    badge: 'Admin, Konco & Lv. 10',
     isLockedDefault: false,
     previewColors: {
       bg: '#eefaff',

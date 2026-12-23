@@ -5,6 +5,7 @@
  */
 
 import { supabase, supabaseKey, KONCO_EMAILS } from './supabase';
+import { isFrostLevel10Unlocked } from './frostPass';
 
 export interface SavedAccount {
   id: string;
@@ -179,13 +180,13 @@ export function isUserKonco(
 }
 
 /**
- * Akses style app winter 2026 bluefox: Admin dan Konco.
+ * Akses style app winter 2026 bluefox: Admin, Konco, atau pengguna yang menyelesaikan Frost Pass Level 10.
  */
 export function hasWinterStyleAccess(
   emailOrUser?: string | { email?: string; user_metadata?: any; name?: string; identities?: any[] } | null
 ): boolean {
   const role = getUserRoleBadge(emailOrUser);
-  return role === 'admin' || role === 'konco';
+  return role === 'admin' || role === 'konco' || isFrostLevel10Unlocked();
 }
 
 /**

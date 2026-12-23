@@ -1,14 +1,18 @@
-import { useState } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
-import { ArrowLeft, Play } from 'lucide-react';
+import { useState, useCallback, useEffect } from 'react';
+import { ArrowLeft, Clock, Play } from 'lucide-react';
 import {
+  formatFrostCooldown,
   formatFrostXp,
+  FROST_GAME_REWARD_META,
   FrostMiniGameId,
   FrostPassState,
+  getFrostGameCooldownRemaining,
   getFrostLevelProgress,
   playFrostSound,
   recordFrostMiniGameResult,
+  startFrostMiniGame,
 } from '../../lib/frostPass';
+import { unlockAppStyle } from '../../lib/styleManager';
 import { getMiniGameComponent } from './FrostMiniGames';
 
 interface MiniGameCardInfo {
@@ -31,36 +35,48 @@ const MINI_GAMES: MiniGameCardInfo[] = [
   {
     id: 'snowtower',
     title: 'Snow tower',
-    description: 'Tumpuk balok es presisi setinggi mungkin tanpa jatuh.',
+    description: 'Tumpuk balok salju hingga 200 m (maksimal 300 m) tanpa meleset.',
   },
   {
     id: 'frostdash',
     title: 'Frost dash',
-    description: 'Lari & double jump melewati duri gletser bersama Bluefox.',
+    description: 'Lari 3 jalur sepanjang 3 km dan hindari dinding es serta gua es.',
   },
 ];
 
-async function enterLandscapeFullscreen() {
+const FROST_FLAKES = [
+  { left: '5%', size: 11, dur: '14s', delay: '-3s' },
+  { left: '16%', size: 15, dur: '11s', delay: '-8s' },
+  { left: '28%', size: 9, dur: '15s', delay: '-5s' },
+  { left: '40%', size: 16, dur: '13s', delay: '-10s' },
+  { left: '52%', size: 12, dur: '10s', delay: '-2s' },
+  { left: '63%', size: 15, dur: '14s', delay: '-12s' },
+  { left: '74%', size: 10, dur: '12s', delay: '-6s' },
+  { left: '84%', size: 16, dur: '13s', delay: '-4s' },
+  { left: '94%', size: 12, dur: '9s', delay: '-7s' },
+];
+
+function enterLandscapeFullscreen() {
   try {
     const el = document.documentElement as HTMLElement & {
       webkitRequestFullscreen?: () => Promise<void> | void;
     };
     if (!document.fullscreenElement) {
       if (el.requestFullscreen) {
-        await el.requestFullscreen({ navigationUI: 'hide' } as FullscreenOptions);
+        Promise.resolve(el.requestFullscreen({ navigationUI: 'hide' } as FullscreenOptions)).catch(() => {});
       } else if (el.webkitRequestFullscreen) {
-        await el.webkitRequestFullscreen();
+        el.webkitRequestFullscreen();
       }
     }
   } catch {
-    // Browser may decline fullscreen in some iframe/desktop contexts
+    // Browser may decline fullscreen in embedded previews
   }
   try {
     const orientation = screen.orientation as ScreenOrientation & {
       lock?: (mode: string) => Promise<void>;
     };
     if (orientation?.lock) {
-      await orientation.lock('landscape');
+      Promise.resolve(orientation.lock('landscape')).catch(() => {});
     }
   } catch {
     // Orientation lock is only supported on supported mobile browsers
@@ -107,133 +123,201 @@ export function FrostMiniGameHub({
   onNotify,
 }: FrostMiniGameHubProps) {
   const [activeGameId, setActiveGameId] = useState<FrostMiniGameId | null>(null);
-  const progress = getFrostLevelProgress(frostState.totalXp);
+  const [now, setNow] = useState<number>(() => Date.now());
 
-  const handlePlayGame = (gameId: FrostMiniGameId) => {
-    void enterLandscapeFullscreen();
-    setActiveGameId(gameId);
-  };
+  // Tick cooldowns only while the hub is visible and no game is running (zero overhead during WebGL play)
+  useEffect(() => {
+    if (!isOpen || activeGameId) return;
+    setNow(Date.now());
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [isOpen, activeGameId]);
 
-  const handleExitGame = () => {
+  const handlePlayGame = useCallback(
+    (gameId: FrostMiniGameId) => {
+      const remaining = getFrostGameCooldownRemaining(gameId, frostState, Date.now());
+      if (remaining > 0) {
+        onNotify?.(`Game masih jeda. Tunggu ${formatFrostCooldown(remaining)} lagi.`);
+        return;
+      }
+      const next = startFrostMiniGame(gameId);
+      onStateChange(next);
+      setNow(Date.now());
+      enterLandscapeFullscreen();
+      setActiveGameId(gameId);
+    },
+    [frostState, onNotify, onStateChange]
+  );
+
+  const handleExitGame = useCallback(() => {
     exitLandscapeFullscreen();
     setActiveGameId(null);
-  };
+    setNow(Date.now());
+  }, []);
 
-  const handleFinishGame = (gameId: FrostMiniGameId, score: number, earnedXp: number) => {
-    const result = recordFrostMiniGameResult(gameId, score, earnedXp);
-    onStateChange(result.state);
-    if (result.leveledUp) {
-      playFrostSound('levelup', false);
-      onNotify?.(`Naik ke Level ${result.newLevel}! (+${formatFrostXp(result.xpAwarded)} XP)`);
-    } else {
-      onNotify?.(`+${formatFrostXp(result.xpAwarded)} XP ditambahkan ke Frost Pass!`);
-    }
-  };
+  const handleFinishGame = useCallback(
+    (gameId: FrostMiniGameId, score: number, won: boolean) => {
+      const result = recordFrostMiniGameResult(gameId, score, won);
+      onStateChange(result.state);
 
+      if (result.unlockedWinterNow) {
+        unlockAppStyle('winter_2026_bluefox');
+        playFrostSound('levelup', false);
+        onNotify?.('Level 10 selesai! Style winter 2026 bluefox terbuka.');
+        return;
+      }
+
+      if (result.xpAwarded <= 0) {
+        onNotify?.('Belum mencapai target — 0 XP didapat.');
+        return;
+      }
+
+      if (result.leveledUp) {
+        playFrostSound('levelup', false);
+        onNotify?.(`Naik ke Level ${result.newLevel}! (+${formatFrostXp(result.xpAwarded)} XP)`);
+      } else {
+        onNotify?.(`+${formatFrostXp(result.xpAwarded)} XP ditambahkan ke Frost Pass!`);
+      }
+    },
+    [onNotify, onStateChange]
+  );
+
+  if (!isOpen) return null;
+
+  const progress = getFrostLevelProgress(frostState.totalXp);
   const ActiveGameComponent = activeGameId ? getMiniGameComponent(activeGameId) : null;
 
   return (
     <>
-      <AnimatePresence>
-        {isOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.18 }}
-            className="fixed inset-0 z-[80] flex flex-col overflow-y-auto select-none"
+      <div
+        className="frost-screen-bg fixed inset-0 z-[80] flex flex-col overflow-y-auto overscroll-contain select-none"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Frost Pass Mini Game"
+      >
+        {/* Lightweight snow drift & GPU-composited flakes */}
+        <div className="frost-drift" aria-hidden="true" />
+        {FROST_FLAKES.map((f, idx) => (
+          <span
+            key={idx}
+            aria-hidden="true"
+            className="frost-flake"
             style={{
-              background:
-                'linear-gradient(155deg, rgba(248, 252, 255, 0.98) 0%, rgba(226, 243, 255, 0.96) 50%, rgba(204, 232, 252, 0.95) 100%)',
-              backdropFilter: 'blur(18px)',
+              left: f.left,
+              fontSize: `${f.size}px`,
+              animationDuration: f.dur,
+              animationDelay: f.delay,
             }}
-            role="dialog"
-            aria-modal="true"
-            aria-label="Frost Pass Mini Game"
           >
-            {/* Clean header */}
-            <header className="sticky top-0 z-10 flex items-center justify-between gap-4 px-5 sm:px-8 h-16 border-b border-sky-200/80 bg-white/60 backdrop-blur-md shrink-0">
-              <div className="flex items-center gap-3 min-w-0">
-                <button
-                  type="button"
-                  onClick={onClose}
-                  aria-label="Kembali ke Frost Pass"
-                  className="w-10 h-10 rounded-full bg-white/80 hover:bg-white border border-sky-200 text-[#0b2545] flex items-center justify-center transition-colors cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-[#0f5c94]"
-                >
-                  <ArrowLeft size={20} strokeWidth={2.2} />
-                </button>
-                <h1 className="text-lg sm:text-xl font-bold text-[#0b2545] tracking-tight whitespace-nowrap truncate">
-                  Mini Game
-                </h1>
-              </div>
+            ❄
+          </span>
+        ))}
 
-              <div className="flex items-center gap-2 text-xs sm:text-sm text-[#255378] font-medium whitespace-nowrap shrink-0 tabular-nums">
-                <span className="font-semibold text-[#0b2545]">Level {progress.level}</span>
-                <span aria-hidden="true">·</span>
-                <span className="font-mono font-semibold text-[#0f5c94]">
-                  {formatFrostXp(progress.totalXp)} XP
-                </span>
-              </div>
-            </header>
+        <div className="relative z-10 w-full max-w-[472px] sm:max-w-3xl lg:max-w-6xl mx-auto flex flex-col min-h-dvh">
+          {/* Icicle-trimmed Header */}
+          <header className="frost-header sticky top-0 z-20 flex items-center gap-3 h-[72px] px-5 sm:px-8 shrink-0">
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Kembali ke Frost Pass"
+              className="frost-icon-btn w-11 h-11 rounded-full grid place-items-center cursor-pointer shrink-0 transition-transform duration-100 focus-visible:outline-2 focus-visible:outline-[#105c92]"
+            >
+              <ArrowLeft size={20} strokeWidth={2.4} />
+            </button>
 
-            {/* Main 4-card full-screen grid */}
-            <main className="flex-1 w-full max-w-6xl mx-auto px-5 sm:px-8 py-8 sm:py-12 flex flex-col justify-center">
-              <div className="mb-8">
-                <h2 className="text-2xl sm:text-3xl font-bold text-[#0b2545] tracking-tight text-balance">
-                  Pilih permainan musim dingin
-                </h2>
-                <p className="text-sm sm:text-base text-[#255378] mt-1.5">
-                  Mainkan mini game untuk mengumpulkan XP dan naik level di Frost Pass.
-                </p>
-              </div>
+            <h1 className="frost-heading flex-1 text-[21px] sm:text-2xl font-bold tracking-tight whitespace-nowrap truncate">
+              Mini Game
+            </h1>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-                {MINI_GAMES.map((game) => {
-                  const best = frostState.bestScores[game.id] || 0;
-                  return (
-                    <article
-                      key={game.id}
-                      className="flex flex-col rounded-3xl overflow-hidden bg-white/70 backdrop-blur-md border border-sky-200/85 shadow-[0_10px_30px_rgba(15,92,148,0.08)] transition-transform duration-200 hover:-translate-y-0.5"
-                    >
-                      <div className="relative aspect-[4/3] w-full bg-[#e3f2fd] border-b border-sky-200/70 flex items-center justify-center">
-                        <span className="text-sm font-medium text-[#5b7e99] tracking-tight select-none">
-                          no image
-                        </span>
-                      </div>
+            <span className="text-[14px] sm:text-[15px] font-semibold text-[#0a2540] whitespace-nowrap shrink-0 tabular-nums">
+              Level {progress.level}&nbsp;·
+              <b className="font-mono font-bold text-[#12598c] ml-1.5">
+                {formatFrostXp(progress.totalXp)} XP
+              </b>
+            </span>
+          </header>
 
-                      <div className="flex flex-col flex-1 p-5">
-                        <h3 className="text-lg font-bold text-[#0b2545] tracking-tight">
-                          {game.title}
-                        </h3>
-                        <p className="text-xs sm:text-sm text-[#255378] mt-1.5 leading-relaxed flex-1">
-                          {game.description}
+          {/* Main 4-card grid */}
+          <main className="relative z-10 flex-1 px-5 sm:px-8 pt-6 pb-16">
+            <h2 className="frost-heading text-[26px] sm:text-[32px] font-bold leading-tight tracking-tight text-balance">
+              Pilih permainan musim dingin
+            </h2>
+            <p className="text-[15px] sm:text-[17px] leading-snug text-[#2d5b7e] mt-2 mb-8">
+              Mainkan mini game untuk mengumpulkan XP dan buka style winter 2026 bluefox di Level 10.
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 sm:gap-5">
+              {MINI_GAMES.map((game) => {
+                const best = frostState.bestScores[game.id] || 0;
+                const meta = FROST_GAME_REWARD_META[game.id];
+                const cooldownMs = getFrostGameCooldownRemaining(game.id, frostState, now);
+                const isCoolingDown = cooldownMs > 0;
+
+                return (
+                  <article
+                    key={game.id}
+                    className="frost-card flex flex-col rounded-[28px]"
+                  >
+                    <div className="aspect-[4/3] w-full rounded-t-[26px] bg-[#e3f3fe] border-b border-[#c9e6f8] grid place-items-center">
+                      <span className="text-[15px] font-medium text-[#4d7898] tracking-tight select-none">
+                        no image
+                      </span>
+                    </div>
+
+                    <div className="flex flex-col flex-1 px-5 pt-6 pb-6">
+                      <h3 className="frost-heading-sm text-[21px] font-bold leading-snug tracking-tight">
+                        {game.title}
+                      </h3>
+                      <p className="text-[14px] leading-relaxed text-[#1f496b] mt-2 mb-3 flex-1">
+                        {game.description}
+                      </p>
+                      <div className="space-y-1 font-mono text-[12px] font-medium tabular-nums">
+                        <p className="text-[#105c92] font-semibold">
+                          Hadiah: {meta.xpLabel}
                         </p>
-                        <p className="text-xs text-[#255378]/85 mt-3 font-mono tabular-nums">
-                          {best > 0 ? `Rekor: ${formatFrostXp(best)} pts` : 'Belum dimainkan'}
+                        <p className="text-[#4d7390]">
+                          {meta.cooldownLabel}
+                          {best > 0
+                            ? ` · Rekor ${formatFrostXp(best)}${game.id === 'snowtower' ? ' m' : ''}`
+                            : ''}
                         </p>
-                        <button
-                          type="button"
-                          onClick={() => handlePlayGame(game.id)}
-                          className="mt-4 w-full h-11 rounded-2xl bg-[#0f5c94] hover:bg-[#0c4a78] active:scale-[0.98] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-all cursor-pointer shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0f5c94]"
-                        >
-                          <Play size={15} fill="currentColor" />
-                          <span>Play</span>
-                        </button>
                       </div>
-                    </article>
-                  );
-                })}
-              </div>
-            </main>
-          </motion.div>
-        )}
-      </AnimatePresence>
+                      <button
+                        type="button"
+                        disabled={isCoolingDown}
+                        onClick={() => handlePlayGame(game.id)}
+                        className={
+                          isCoolingDown
+                            ? 'mt-4 w-full h-[50px] rounded-[18px] text-[15px] font-semibold font-mono tabular-nums inline-flex items-center justify-center gap-2 bg-[#e6f3fc] text-[#4d7390] border border-[#c9e6f8] cursor-not-allowed'
+                            : 'frost-cta-btn mt-4 w-full h-[50px] rounded-[18px] text-[16px] font-semibold inline-flex items-center justify-center gap-2.5 cursor-pointer transition-transform duration-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#105c92]'
+                        }
+                      >
+                        {isCoolingDown ? (
+                          <>
+                            <Clock size={15} strokeWidth={2.2} />
+                            <span>Tunggu {formatFrostCooldown(cooldownMs)}</span>
+                          </>
+                        ) : (
+                          <>
+                            <Play size={15} fill="currentColor" strokeWidth={2} />
+                            <span>Play</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </main>
+        </div>
+      </div>
 
       {ActiveGameComponent && activeGameId && (
         <ActiveGameComponent
           bestScore={frostState.bestScores[activeGameId] || 0}
           onBack={handleExitGame}
-          onFinish={(score, earnedXp) => handleFinishGame(activeGameId, score, earnedXp)}
+          onFinish={(score, won) => handleFinishGame(activeGameId, score, won)}
         />
       )}
     </>
