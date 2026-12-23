@@ -108,6 +108,7 @@ export function ChatInput({
 
   const isBlueRilis = currentStyle === 'blue_rilis';
   const isMotionAdmin = isUserAdmin(user);
+  const isWinter = isMotionAdmin && currentStyle === 'winter_2026_bluefox';
   const canShowBluefoxLive = Boolean(onOpenBluefoxLive);
 
   // KEBUTUHAN 4 & 5: Auto-recovery jika refresh cepat setelah send atau draft < 15 menit
@@ -1696,13 +1697,15 @@ export function ChatInput({
                 "absolute bottom-full left-0 mb-3 w-72 rounded-2xl shadow-2xl z-20 overflow-hidden flex flex-col backdrop-blur-xl border transition-colors",
                 isBlueRilis 
                   ? "bg-[#090f1d]/95 border-blue-500/30 text-slate-100 shadow-[0_8px_32px_rgba(15,23,42,0.9)]" 
-                  : "bg-white border-slate-200 text-slate-900"
+                  : isWinter
+                    ? "winter-frost-panel border-[#73b4da] text-[#103247] shadow-[0_10px_30px_rgba(75,160,210,0.22)]"
+                    : "bg-white border-slate-200 text-slate-900"
               )}
             >
               {/* Opsi 1: Upload File Lengkap (Foto, Video, Audio, Dokumen) */}
               <div className={cn(
                 "p-2 border-b",
-                isBlueRilis ? "border-blue-500/20 bg-slate-900/60" : "border-slate-100 bg-slate-50/70"
+                isBlueRilis ? "border-blue-500/20 bg-slate-900/60" : isWinter ? "border-[#8cc4e4] bg-[#e0f2fd]/75" : "border-slate-100 bg-slate-50/70"
               )}>
                 <button
                   type="button"
@@ -2154,17 +2157,19 @@ export function ChatInput({
           onPointerDown={() => iceAnimRef.current?.notifyActivity()}
           onKeyDown={() => iceAnimRef.current?.notifyActivity()}
           className={cn(
-            "relative z-10 flex flex-col rounded-2xl transition-all shadow-sm",
+            "relative z-10 flex flex-col rounded-2xl transition-all shadow-sm overflow-hidden",
             isBlueRilis 
               ? "backdrop-blur-xl bg-slate-900/65 border border-blue-400/35 text-white shadow-[0_8px_32px_rgba(30,58,138,0.3)] focus-within:border-blue-400 focus-within:ring-2 focus-within:ring-blue-500/30" 
-              : "bg-white border border-slate-300 focus-within:border-blue-600 focus-within:ring-2 focus-within:ring-blue-100"
+              : isWinter
+                ? "winter-frost-card border border-[#73b4da] text-[#103247] shadow-[inset_0_0_20px_rgba(80,170,225,0.25),0_4px_14px_rgba(75,160,210,0.18)] focus-within:border-[#5ea8d4] focus-within:ring-2 focus-within:ring-[#7ab8da]/35"
+                : "bg-white border border-slate-300 focus-within:border-blue-600 focus-within:ring-2 focus-within:ring-blue-100"
           )}
         >
           {/* TULISAN @MOTION DI KIRI ATAS INPUT PROMPT DENGAN TANDA SILANG (X) */}
           {isMotionActive && (
             <div className={cn(
               "px-3 pt-2 pb-1.5 flex items-center justify-between border-b select-none rounded-t-2xl",
-              isBlueRilis ? "border-blue-500/20 bg-blue-950/40" : "border-blue-100/70 bg-blue-50/50"
+              isBlueRilis ? "border-blue-500/20 bg-blue-950/40" : isWinter ? "border-[#8cc4e4] bg-[#dff2fc]/80" : "border-blue-100/70 bg-blue-50/50"
             )}>
               <div className="flex items-center gap-2">
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-blue-600 text-white text-xs font-bold shadow-2xs">
@@ -2236,9 +2241,13 @@ export function ChatInput({
                       ? (isPopupOpen || activeConnectors.length > 0 || attachedMediaList.length > 0
                           ? "text-blue-300 bg-blue-950/80 border border-blue-500/40 shadow-xs"
                           : "text-slate-400 hover:text-white hover:bg-slate-800/60")
-                      : (isPopupOpen || activeConnectors.length > 0 || attachedMediaList.length > 0
-                          ? "text-blue-600 bg-blue-50 hover:bg-blue-100 border border-blue-200 shadow-xs"
-                          : "text-slate-500 hover:text-slate-900 hover:bg-slate-100")
+                      : isWinter
+                        ? (isPopupOpen || activeConnectors.length > 0 || attachedMediaList.length > 0
+                            ? "text-[#17577c] bg-[#cfeafa] border border-[#5ea8d4] shadow-xs"
+                            : "text-[#285a78] hover:text-[#0f3247] hover:bg-[#d8effb]")
+                        : (isPopupOpen || activeConnectors.length > 0 || attachedMediaList.length > 0
+                            ? "text-blue-600 bg-blue-50 hover:bg-blue-100 border border-blue-200 shadow-xs"
+                            : "text-slate-500 hover:text-slate-900 hover:bg-slate-100")
                   )}
                   title="Konektor & Upload File"
                 >
@@ -2361,7 +2370,7 @@ export function ChatInput({
                       showMotionModelPicker
                         ? (canShowBluefoxLive ? "pr-52 sm:pr-64" : "pr-44 sm:pr-56")
                         : (canShowBluefoxLive ? "pr-28 sm:pr-32" : "pr-20 sm:pr-24"),
-                      isBlueRilis ? "text-white placeholder:text-slate-400/80" : "text-slate-800 placeholder:text-slate-400"
+                      isBlueRilis ? "text-white placeholder:text-slate-400/80" : isWinter ? "text-[#103247] placeholder:text-[#5b8fad]" : "text-slate-800 placeholder:text-slate-400"
                     )}
                     rows={1}
                     disabled={isLoading || disabled}
@@ -2410,7 +2419,11 @@ export function ChatInput({
                     "flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-xl outline-none transition-colors",
                     (isLoading || disabled) 
                       ? (isBlueRilis ? "bg-slate-800/40 text-slate-600 cursor-not-allowed" : "bg-slate-100 text-slate-400 cursor-not-allowed") 
-                      : (isBlueRilis ? "bg-slate-800/60 backdrop-blur-md border border-blue-400/20 text-slate-300 hover:text-white hover:bg-slate-700/60 cursor-pointer" : "bg-slate-100 text-slate-600 hover:text-slate-900 cursor-pointer hover:bg-slate-200")
+                      : (isBlueRilis
+                          ? "bg-slate-800/60 backdrop-blur-md border border-blue-400/20 text-slate-300 hover:text-white hover:bg-slate-700/60 cursor-pointer"
+                          : isWinter
+                            ? "bg-[#dff2fc] border border-[#8cc4e4] text-[#17577c] hover:text-[#0f3247] hover:bg-[#cde8fa] cursor-pointer"
+                            : "bg-slate-100 text-slate-600 hover:text-slate-900 cursor-pointer hover:bg-slate-200")
                   )}
                   title={lang === 'id' ? "Bicara (Input Suara)" : "Voice input"}
                 >
@@ -2428,12 +2441,14 @@ export function ChatInput({
                         ? (isBlueRilis ? "bg-slate-800/40 text-slate-600 cursor-not-allowed" : "bg-slate-100 text-slate-400 cursor-not-allowed")
                         : (isBlueRilis
                             ? "bg-white/95 hover:bg-white text-black border border-white/40 cursor-pointer shadow-xs"
-                            : "bg-slate-100 hover:bg-slate-200 text-black border border-slate-200/80 cursor-pointer shadow-2xs")
+                            : isWinter
+                              ? "bg-[#17577c] hover:bg-[#124868] text-white border border-[#5ea8d4] cursor-pointer shadow-2xs"
+                              : "bg-slate-100 hover:bg-slate-200 text-black border border-slate-200/80 cursor-pointer shadow-2xs")
                     )}
                     title={lang === 'id' ? "Bluefox Live (Percakapan Suara Real-Time)" : "Bluefox Live (Real-Time Voice)"}
                     aria-label="Buka Bluefox Live"
                   >
-                    <AudioLines className="w-4 h-4 sm:w-[18px] sm:h-[18px] text-black" />
+                    <AudioLines className={cn("w-4 h-4 sm:w-[18px] sm:h-[18px]", isWinter ? "text-white" : "text-black")} />
                   </button>
                 )}
               </div>

@@ -98,7 +98,7 @@ import {
 import { safeSaveSessionsToLocal, autoPurgeMediaIfStorageFull } from './lib/storageManager';
 import { ShareMode, parseSharedDataFromUrl, getSharedChatsRegistry } from './lib/shareChat';
 import { censorSessionMessages } from './lib/sensitiveDataMasker';
-import { getAppStyle, AppStyle } from './lib/styleManager';
+import { getAppStyle, AppStyle, applyAppStyleToDocument, setAppStyle as saveAppStyle } from './lib/styleManager';
 import { 
   isImageGenerationIntent, 
   extractImagePrompt, 
@@ -560,15 +560,21 @@ export default function App() {
     return false;
   });
 
-  // Status Gaya Tampilan Aplikasi (Normal vs Blue Rilis)
+  // Status Gaya Tampilan Aplikasi (Normal vs Blue Rilis vs winter 2026 bluefox)
   const [appStyle, setAppStyle] = useState<AppStyle>(() => getAppStyle());
+
+  useEffect(() => {
+    applyAppStyleToDocument(appStyle);
+  }, [appStyle]);
 
   useEffect(() => {
     const syncDevMode = () => {
       setIsDevMode(localStorage.getItem('tmpa_dev_mode') === 'true');
     };
     const syncAppStyle = () => {
-      setAppStyle(getAppStyle());
+      const nextStyle = getAppStyle();
+      setAppStyle(nextStyle);
+      applyAppStyleToDocument(nextStyle);
     };
     window.addEventListener('storage', syncDevMode);
     window.addEventListener('storage', syncAppStyle);
@@ -581,6 +587,7 @@ export default function App() {
   }, []);
 
   const isBlueRilis = appStyle === 'blue_rilis';
+  const isWinter = appStyle === 'winter_2026_bluefox';
 
   const [usageEvents, setUsageEvents] = useState<{h: number, w: number, ts: number}[]>(() => {
     try {
@@ -800,6 +807,14 @@ export default function App() {
     ? false
     : Boolean(dbLimits && (dbLimits.used5h >= 100 || dbLimits.usedWeekly >= 100));
   const [authChecking, setAuthChecking] = useState(true);
+
+  useEffect(() => {
+    if (!authChecking && !isAdminBadge && appStyle === 'winter_2026_bluefox') {
+      saveAppStyle('normal');
+      setAppStyle('normal');
+      applyAppStyleToDocument('normal');
+    }
+  }, [authChecking, isAdminBadge, appStyle]);
   const [authError, setAuthError] = useState<string | null>(null);
   const [isSyncingSSO, setIsSyncingSSO] = useState(false);
   const [syncStatus, setSyncStatus] = useState('Mendeteksi parameter SSO...');
@@ -4825,7 +4840,9 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
           "flex flex-col h-screen font-sans selection:bg-blue-600/20 overflow-hidden relative transition-colors",
           isBlueRilis 
             ? "bg-[#070b14] text-slate-100" 
-            : "bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 app-clean-grid"
+            : isWinter
+              ? "bg-[#eefaff] text-[#103247] app-clean-grid"
+              : "bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 app-clean-grid"
         )}>
           {/* Subtle light & dark blue backdrop glow for Blue Rilis Home */}
           {isBlueRilis && (
@@ -4836,12 +4853,19 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
             </div>
           )}
 
+          {/* Static frozen frost fern corners & inner ice rim for winter 2026 bluefox (no animation) */}
+          {isWinter && (
+            <div className="absolute inset-0 pointer-events-none z-[1] winter-frost-backdrop" aria-hidden="true" />
+          )}
+
         {/* Header */}
         <header className={cn(
           "sticky top-0 z-20 backdrop-blur-xl shadow-xs transition-colors",
           isBlueRilis 
             ? "bg-[#090f1d]/85 border-b border-blue-500/25 text-white" 
-            : "bg-white/90 dark:bg-slate-950/90 border-b border-slate-200/80 dark:border-slate-800/80"
+            : isWinter
+              ? "winter-frost-panel border-b border-[#73b4da] text-[#0f3247]"
+              : "bg-white/90 dark:bg-slate-950/90 border-b border-slate-200/80 dark:border-slate-800/80"
         )}>
         <div className="max-w-5xl mx-auto px-3 md:px-4 h-14 flex items-center justify-between">
           <div className="flex items-center gap-1">
@@ -4851,7 +4875,9 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                 "w-10 h-10 -ml-2 rounded-xl flex items-center justify-center transition-colors cursor-pointer",
                 isBlueRilis 
                   ? "text-slate-300 hover:text-white hover:bg-slate-800/60" 
-                  : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/60"
+                  : isWinter
+                    ? "text-[#17577c] hover:text-[#0e2d40] hover:bg-[#d2ecfc]/80"
+                    : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/60"
               )}
               title={lang === 'id' ? "Buka Menu & Riwayat" : "Open Menu"}
             >
@@ -4863,7 +4889,9 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                 "w-10 h-10 rounded-xl flex items-center justify-center transition-colors cursor-pointer",
                 isBlueRilis 
                   ? "text-slate-300 hover:text-white hover:bg-slate-800/60" 
-                  : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/60"
+                  : isWinter
+                    ? "text-[#17577c] hover:text-[#0e2d40] hover:bg-[#d2ecfc]/80"
+                    : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/60"
               )}
               title={lang === 'id' ? "Percakapan Baru" : "New Chat"}
             >
@@ -4889,7 +4917,9 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                     "flex items-center gap-2 px-3 py-1.5 rounded-full transition-colors cursor-pointer text-xs font-semibold active:scale-95 shadow-xs",
                     isBlueRilis 
                       ? "bg-slate-900/80 hover:bg-slate-850 border border-blue-500/30 text-slate-200" 
-                      : "bg-slate-50 dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-850 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200"
+                      : isWinter
+                        ? "bg-[#e6f7ff]/95 hover:bg-[#d6effd] border border-[#73b4da] text-[#103247] shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_2px_6px_rgba(75,160,210,0.16)]"
+                        : "bg-slate-50 dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-850 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200"
                   )}
                   title="Pilih Model AI & Smart Select"
                 >
@@ -5146,7 +5176,12 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
       )}
 
       {/* Input Form / Read Mode Indicator */}
-      <footer className="bg-white dark:bg-slate-950 border-t border-slate-200/80 dark:border-slate-800/80 pt-2 shrink-0 relative z-20">
+      <footer className={cn(
+        "border-t pt-2 shrink-0 relative z-20",
+        isWinter
+          ? "winter-frost-panel border-[#73b4da]"
+          : "bg-white dark:bg-slate-950 border-slate-200/80 dark:border-slate-800/80"
+      )}>
         {sharedAccessMode === 'read' ? (
           <div className="py-5 px-4 flex flex-col items-center justify-center gap-2.5 max-w-xl mx-auto text-center">
             <div className="inline-flex items-center gap-2 px-4 py-2 rounded-2xl bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 text-xs font-semibold shadow-xs">
@@ -5248,7 +5283,9 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                   : "w-[280px] sm:w-[320px]",
                 isBlueRilis 
                   ? "bg-[#090f1d] border-r border-blue-500/20 text-slate-100 shadow-[0_0_50px_rgba(15,23,42,0.8)]" 
-                  : "bg-white border-r border-slate-200 text-slate-900"
+                  : isWinter
+                    ? "winter-frost-panel border-r border-[#73b4da] text-[#103247] shadow-[0_0_36px_rgba(75,160,210,0.28)]"
+                    : "bg-white border-r border-slate-200 text-slate-900"
               )}
             >
               <div className="p-4 pt-6 flex-1 flex flex-col gap-1 overflow-y-auto">
@@ -5486,7 +5523,11 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                 ref={accountPanelRef}
                 className={cn(
                   "relative overflow-x-clip border-t transition-colors",
-                  isBlueRilis ? "border-blue-500/20 bg-slate-900/60" : "border-slate-200 bg-slate-50/50"
+                  isBlueRilis
+                    ? "border-blue-500/20 bg-slate-900/60"
+                    : isWinter
+                      ? "border-[#73b4da] bg-[#e0f2fd]/85"
+                      : "border-slate-200 bg-slate-50/50"
                 )}
               >
                 <div
@@ -5505,12 +5546,12 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                       <div className="flex items-center justify-between gap-1">
                         <span className={cn(
                           "text-sm font-semibold truncate",
-                          isBlueRilis ? "text-slate-100" : "text-slate-900"
+                          isBlueRilis ? "text-slate-100" : isWinter ? "text-[#0f3247]" : "text-slate-900"
                         )}>
                           {user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'TMPA User'}
                         </span>
                         <div className="flex flex-col items-end shrink-0">
-                          <span className="text-[10px] uppercase font-bold tracking-wider text-blue-500">
+                          <span className={cn("text-[10px] uppercase font-bold tracking-wider", isWinter ? "text-[#17577c]" : "text-blue-500")}>
                             {userTier}
                           </span>
                           {roleBadge && (
@@ -5520,7 +5561,7 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                       </div>
                       <span className={cn(
                         "text-xs truncate",
-                        isBlueRilis ? "text-slate-400" : "text-slate-500"
+                        isBlueRilis ? "text-slate-400" : isWinter ? "text-[#285a78]" : "text-slate-500"
                       )} title={user?.email || ''}>
                         {user?.email || (lang === 'id' ? 'Sesi tidak aktif' : 'No active session')}
                       </span>
@@ -5561,7 +5602,9 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                         "flex items-center justify-between w-full px-3.5 py-2.5 rounded-xl border text-sm font-semibold cursor-pointer shadow-2xs group transition-all",
                         isBlueRilis 
                           ? "border-blue-500/30 bg-slate-800/60 hover:bg-slate-750 text-slate-200 hover:text-white" 
-                          : "border-slate-200 bg-white hover:bg-blue-50/70 hover:border-blue-300 text-slate-700 hover:text-blue-700"
+                          : isWinter
+                            ? "border-[#73b4da] bg-[#f4faff]/95 hover:bg-[#d6effd] text-[#17577c] shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]"
+                            : "border-slate-200 bg-white hover:bg-blue-50/70 hover:border-blue-300 text-slate-700 hover:text-blue-700"
                       )}
                     >
                       <div className="flex items-center gap-2.5">

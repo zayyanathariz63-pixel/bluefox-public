@@ -1,6 +1,6 @@
 import { supabase } from './supabase';
 
-export type AppStyle = 'normal' | 'blue_rilis';
+export type AppStyle = 'normal' | 'blue_rilis' | 'winter_2026_bluefox';
 
 export interface StyleOption {
   id: AppStyle;
@@ -48,17 +48,37 @@ export const APP_STYLES: StyleOption[] = [
       glass: 'rgba(255, 255, 255, 0.06)',
       border: 'rgba(59, 130, 246, 0.3)',
     }
+  },
+  {
+    id: 'winter_2026_bluefox',
+    name: 'winter 2026 bluefox',
+    nameEn: 'winter 2026 bluefox',
+    description: 'Tampilan musim dingin beku penuh embun es, permukaan kaca dingin, retakan es statis, dan palet biru salju tanpa animasi.',
+    descriptionEn: 'Static frozen winter interface with frosted ice surfaces, crisp frost borders, subtle ice cracks, and cold snow-blue tones without animations.',
+    badge: 'Khusus Admin',
+    isLockedDefault: false,
+    previewColors: {
+      bg: '#eefaff',
+      accent: '#17577c',
+      glass: 'rgba(176, 222, 248, 0.45)',
+      border: '#73b4da',
+    }
   }
 ];
 
 const STYLE_STORAGE_KEY = 'tmpa_app_style';
 const UNLOCKED_STYLES_KEY = 'tmpa_unlocked_styles';
 
+export function applyAppStyleToDocument(style: AppStyle): void {
+  if (typeof document === 'undefined') return;
+  document.documentElement.setAttribute('data-app-style', style);
+}
+
 export function getAppStyle(): AppStyle {
   if (typeof window === 'undefined') return 'normal';
   try {
     const saved = localStorage.getItem(STYLE_STORAGE_KEY);
-    if (saved === 'blue_rilis' || saved === 'normal') {
+    if (saved === 'blue_rilis' || saved === 'normal' || saved === 'winter_2026_bluefox') {
       return saved;
     }
   } catch {}
@@ -69,27 +89,29 @@ export function setAppStyle(style: AppStyle): void {
   if (typeof window === 'undefined') return;
   try {
     localStorage.setItem(STYLE_STORAGE_KEY, style);
+    applyAppStyleToDocument(style);
     window.dispatchEvent(new CustomEvent('tmpa_app_style_changed', { detail: style }));
   } catch {}
 }
 
 export function getUnlockedStyles(): string[] {
-  if (typeof window === 'undefined') return ['normal'];
+  if (typeof window === 'undefined') return ['normal', 'winter_2026_bluefox'];
   try {
     const raw = localStorage.getItem(UNLOCKED_STYLES_KEY);
     if (raw) {
       const list = JSON.parse(raw);
       if (Array.isArray(list)) {
         if (!list.includes('normal')) list.push('normal');
+        if (!list.includes('winter_2026_bluefox')) list.push('winter_2026_bluefox');
         return list;
       }
     }
   } catch {}
-  return ['normal'];
+  return ['normal', 'winter_2026_bluefox'];
 }
 
 export function isStyleUnlocked(styleId: AppStyle): boolean {
-  if (styleId === 'normal') return true;
+  if (styleId === 'normal' || styleId === 'winter_2026_bluefox') return true;
   const list = getUnlockedStyles();
   return list.includes(styleId);
 }

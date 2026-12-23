@@ -131,11 +131,11 @@ export function SettingsModal({
     }
   }, [propAppStyle]);
 
-  const isBlueRilis = currentAppStyle === 'blue_rilis';
-
   const roleBadge = getUserRoleBadge(user);
   const isAdmin = roleBadge === 'admin';
   const isCoAdmin = roleBadge === 'co-admin';
+  const isBlueRilis = currentAppStyle === 'blue_rilis';
+  const isWinter = isAdmin && currentAppStyle === 'winter_2026_bluefox';
   const canAccessSessionPass = hasSessionPassAccess(user);
   const hasNoLimit = isDevMode || hasUnlimitedQuotaAccess(user);
   const [isSessionPassOpen, setIsSessionPassOpen] = useState<boolean>(false);
@@ -218,14 +218,18 @@ export function SettingsModal({
   }
 
   function handleSelectAppStyle(styleId: AppStyle) {
-    if (styleId !== 'normal' && !unlockedStyles.includes(styleId)) {
+    if (styleId === 'winter_2026_bluefox' && !isAdmin) {
+      return;
+    }
+    if (styleId !== 'normal' && styleId !== 'winter_2026_bluefox' && !unlockedStyles.includes(styleId)) {
       alert(lang === 'id' ? 'Style ini terkunci. Silakan tukarkan kode di menu Redeem Code.' : 'This style is locked. Please redeem the style code in Redeem Code menu.');
       setCurrentView('redeem');
       return;
     }
     setAppStyle(styleId);
     setCurrentAppStyle(styleId);
-    showToast(lang === 'id' ? `Style ${styleId === 'blue_rilis' ? 'Blue Rilis' : 'Normal'} berhasil diterapkan!` : `Switched to ${styleId === 'blue_rilis' ? 'Blue Rilis' : 'Normal'} style!`);
+    const label = styleId === 'blue_rilis' ? 'Blue Rilis' : styleId === 'winter_2026_bluefox' ? 'winter 2026 bluefox' : 'Normal';
+    showToast(lang === 'id' ? `Style ${label} berhasil diterapkan!` : `Switched to ${label} style!`);
   }
 
   // Share chat state
@@ -455,7 +459,10 @@ export function SettingsModal({
           animate={{ opacity: 1, scale: 1 }}
           exit={{ opacity: 0, scale: 0.98 }}
           transition={{ duration: 0.25, ease: "easeOut" }}
-          className="fixed inset-0 z-50 bg-white text-slate-900 flex flex-col font-sans overflow-hidden app-clean-grid"
+          className={cn(
+            "fixed inset-0 z-50 flex flex-col font-sans overflow-hidden app-clean-grid",
+            isWinter ? "bg-[#eefaff] text-[#103247] winter-frost-backdrop" : "bg-white text-slate-900"
+          )}
         >
           {/* Main List Menu View */}
           {currentView === 'menu' && (
@@ -605,22 +612,26 @@ export function SettingsModal({
                     "w-full text-left flex items-start gap-4 py-4 px-4 rounded-2xl border transition-all group cursor-pointer",
                     isBlueRilis 
                       ? "bg-white/[0.04] backdrop-blur-md border-blue-500/20 hover:bg-white/[0.08] hover:border-blue-400/40 text-slate-100" 
-                      : "border-transparent hover:border-slate-200 hover:bg-slate-50/80 active:bg-slate-100"
+                      : isWinter
+                        ? "winter-frost-card border-[#73b4da] hover:bg-[#d6effd]/80 text-[#0f3247]"
+                        : "border-transparent hover:border-slate-200 hover:bg-slate-50/80 active:bg-slate-100"
                   )}
                 >
                   <div className={cn(
                     "mt-1 flex-shrink-0 transition-colors p-2 rounded-xl",
                     currentAppStyle === 'blue_rilis'
                       ? "text-blue-400 bg-blue-500/20 border border-blue-400/30 group-hover:bg-blue-500/30"
-                      : "text-slate-400 group-hover:text-blue-600 bg-slate-100 group-hover:bg-blue-50"
+                      : isWinter
+                        ? "text-[#17577c] bg-[#d8effb] border border-[#73b4da]"
+                        : "text-slate-400 group-hover:text-blue-600 bg-slate-100 group-hover:bg-blue-50"
                   )}>
                     <Palette size={20} strokeWidth={2} />
                   </div>
                   <div className="flex-1">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <h3 className={cn(
                         "text-[17px] font-semibold transition-colors",
-                        isBlueRilis ? "text-white group-hover:text-blue-300" : "text-slate-900 group-hover:text-blue-600"
+                        isBlueRilis ? "text-white group-hover:text-blue-300" : isWinter ? "text-[#0f3247]" : "text-slate-900 group-hover:text-blue-600"
                       )}>
                         {t.styleApp || 'Style App'}
                       </h3>
@@ -629,14 +640,24 @@ export function SettingsModal({
                           <Sparkles size={11} className="text-blue-300 animate-pulse" />
                           Blue Rilis
                         </span>
+                      ) : isAdmin && currentAppStyle === 'winter_2026_bluefox' ? (
+                        <span className="text-[10px] font-bold bg-[#dff2fc] text-[#17577c] border border-[#73b4da] px-2 py-0.5 rounded-full font-mono">
+                          winter 2026 bluefox
+                        </span>
                       ) : (
                         <span className="text-[10px] font-semibold uppercase bg-slate-100 text-slate-600 border border-slate-200 px-2 py-0.5 rounded-full font-mono">
                           Normal
                         </span>
                       )}
                     </div>
-                    <p className={cn("text-sm mt-0.5", isBlueRilis ? "text-slate-400" : "text-slate-500")}>
-                      {t.styleAppDesc || 'Pilih gaya antarmuka aplikasi (Normal Style atau Blue Rilis Style)'}
+                    <p className={cn("text-sm mt-0.5", isBlueRilis ? "text-slate-400" : isWinter ? "text-[#285a78]" : "text-slate-500")}>
+                      {isAdmin
+                        ? (lang === 'id'
+                            ? 'Pilih gaya antarmuka aplikasi (Normal, Blue Rilis, atau winter 2026 bluefox)'
+                            : 'Choose app interface style (Normal, Blue Rilis, or winter 2026 bluefox)')
+                        : (lang === 'id'
+                            ? 'Pilih gaya antarmuka aplikasi (Normal Style atau Blue Rilis Style)'
+                            : 'Choose app interface style (Normal Style or Blue Rilis Style)')}
                     </p>
                   </div>
                 </button>
@@ -2405,13 +2426,13 @@ export function SettingsModal({
                       </p>
                     </div>
 
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className={cn("grid grid-cols-1 gap-4", isAdmin ? "md:grid-cols-3" : "md:grid-cols-2")}>
                       {/* 1. NORMAL STYLE (DEFAULT) */}
                       <div className={cn(
                         "p-5 rounded-2xl border transition-all flex flex-col justify-between space-y-4",
                         currentAppStyle === 'normal'
                           ? "ring-2 ring-blue-500/40 border-blue-500 bg-blue-50/20"
-                          : (isBlueRilis ? "bg-white/[0.04] backdrop-blur-md border-blue-500/15" : "bg-white border-slate-200")
+                          : (isBlueRilis ? "bg-white/[0.04] backdrop-blur-md border-blue-500/15" : isWinter ? "winter-frost-card border-[#7ab8da]" : "bg-white border-slate-200")
                       )}>
                         <div className="space-y-3">
                           {/* Mini Preview Box */}
@@ -2431,15 +2452,15 @@ export function SettingsModal({
                           </div>
 
                           <div>
-                            <div className="flex items-center gap-2">
-                              <h4 className={cn("font-bold text-base", isBlueRilis ? "text-white" : "text-slate-900")}>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <h4 className={cn("font-bold text-base", isBlueRilis ? "text-white" : isWinter ? "text-[#0f3247]" : "text-slate-900")}>
                                 1. Normal Style
                               </h4>
                               <span className="text-[10px] font-bold uppercase bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 px-2 py-0.5 rounded-full font-mono">
                                 Default
                               </span>
                             </div>
-                            <p className={cn("text-xs mt-1.5 leading-relaxed", isBlueRilis ? "text-slate-300" : "text-slate-600")}>
+                            <p className={cn("text-xs mt-1.5 leading-relaxed", isBlueRilis ? "text-slate-300" : isWinter ? "text-[#285a78]" : "text-slate-600")}>
                               {lang === 'id'
                                 ? 'Style aplikasi pada umumnya, tampilan bawaan bersih dan netral tanpa modifikasi khusus.'
                                 : 'Standard app style, clean and light default interface.'}
@@ -2474,7 +2495,7 @@ export function SettingsModal({
                         "p-5 rounded-2xl border transition-all flex flex-col justify-between space-y-4",
                         currentAppStyle === 'blue_rilis'
                           ? "ring-2 ring-blue-500/50 border-blue-400 bg-blue-950/30"
-                          : (isBlueRilis ? "bg-white/[0.04] backdrop-blur-md border-blue-500/15" : "bg-white border-slate-200")
+                          : (isBlueRilis ? "bg-white/[0.04] backdrop-blur-md border-blue-500/15" : isWinter ? "winter-frost-card border-[#7ab8da]" : "bg-white border-slate-200")
                       )}>
                         <div className="space-y-3">
                           {/* Mini Preview Box (Blue Rilis with Glass Matte & Blue Halo) */}
@@ -2497,8 +2518,8 @@ export function SettingsModal({
                           </div>
 
                           <div>
-                            <div className="flex items-center gap-2">
-                              <h4 className={cn("font-bold text-base", isBlueRilis ? "text-white" : "text-slate-900")}>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <h4 className={cn("font-bold text-base", isBlueRilis ? "text-white" : isWinter ? "text-[#0f3247]" : "text-slate-900")}>
                                 2. Blue Rilis Style
                               </h4>
                               <span className="text-[10px] font-bold uppercase bg-blue-500/20 text-blue-400 border border-blue-400/30 px-2 py-0.5 rounded-full font-mono flex items-center gap-1 shadow-2xs">
@@ -2506,7 +2527,7 @@ export function SettingsModal({
                                 Glass Matte
                               </span>
                             </div>
-                            <p className={cn("text-xs mt-1.5 leading-relaxed", isBlueRilis ? "text-slate-300" : "text-slate-600")}>
+                            <p className={cn("text-xs mt-1.5 leading-relaxed", isBlueRilis ? "text-slate-300" : isWinter ? "text-[#285a78]" : "text-slate-600")}>
                               {lang === 'id'
                                 ? 'Background hitam kebiruan gelap, input & tombol Glass Matte dengan sinar biru menyala, serta panel frosted eksklusif.'
                                 : 'Deep dark blue backdrop, glass matte input & send button with glowing blue halo, and frosted UI surfaces.'}
@@ -2555,6 +2576,82 @@ export function SettingsModal({
                           </div>
                         )}
                       </div>
+
+                      {/* 3. WINTER 2026 BLUEFOX (KHUSUS BADGE ADMIN, TANPA REDEEM KODE & TANPA ANIMASI) */}
+                      {isAdmin && (
+                        <div className={cn(
+                          "p-5 rounded-2xl border flex flex-col justify-between space-y-4",
+                          currentAppStyle === 'winter_2026_bluefox'
+                            ? "ring-2 ring-[#5ea8d4]/60 border-[#5ea8d4] winter-frost-card"
+                            : (isBlueRilis ? "bg-white/[0.04] backdrop-blur-md border-blue-500/15" : "bg-white border-slate-200")
+                        )}>
+                          <div className="space-y-3">
+                            {/* Static Frozen Mini Preview Box (No Animation) */}
+                            <div
+                              className="h-28 rounded-xl border border-[#73b4da] p-3 flex flex-col justify-between overflow-hidden relative"
+                              style={{
+                                background: 'linear-gradient(160deg, #fafcfe 0%, #e6f7ff 52%, #b0def8 100%)',
+                                boxShadow: 'inset 0 0 18px rgba(80,170,225,0.38), inset 0 1px 0 rgba(255,255,255,0.95)',
+                              }}
+                            >
+                              {/* Static SVG frost fern corners & ice cracks */}
+                              <svg className="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 240 112" fill="none" aria-hidden="true">
+                                <path d="M0 0 L42 22 L70 46 M14 6 L28 32 M28 14 L52 12 M240 0 L198 22 L170 46 M226 6 L212 32 M0 112 L34 86 L62 78 M240 112 L206 86 L178 78" stroke="#5ea8d4" strokeOpacity="0.45" strokeWidth="1.2" strokeLinecap="round" />
+                                <path d="M0 0 L12 38 M240 0 L228 38 M76 34 L106 48 L128 40" stroke="#ffffff" strokeOpacity="0.88" strokeWidth="1.4" strokeLinecap="round" />
+                              </svg>
+                              <div className="flex items-center justify-between relative">
+                                <div className="h-2.5 w-16 bg-[#7ab8da]/70 rounded-full" />
+                                <div className="h-4 w-4 bg-[#17577c] border border-[#73b4da] rounded-md" />
+                              </div>
+                              <div className="space-y-1.5 relative">
+                                <div className="h-2 w-3/4 bg-[#8cc4e4]/65 rounded-full" />
+                                <div className="h-2 w-1/2 bg-[#8cc4e4]/50 rounded-full" />
+                              </div>
+                              <div className="h-6 w-full bg-[#eefaff]/95 border border-[#73b4da] rounded-lg flex items-center px-2 justify-between relative shadow-[inset_0_0_8px_rgba(176,222,248,0.45)]">
+                                <div className="h-1.5 w-20 bg-[#7ab8da]/60 rounded-full" />
+                                <div className="h-3.5 w-3.5 bg-[#17577c] rounded-md" />
+                              </div>
+                            </div>
+
+                            <div>
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <h4 className={cn("font-bold text-base", isBlueRilis ? "text-white" : isWinter ? "text-[#0f3247]" : "text-slate-900")}>
+                                  3. winter 2026 bluefox
+                                </h4>
+                                <span className="text-[10px] font-bold bg-[#e0f2fd] text-[#17577c] border border-[#73b4da] px-2 py-0.5 rounded-full font-mono">
+                                  Admin Only
+                                </span>
+                              </div>
+                              <p className={cn("text-xs mt-1.5 leading-relaxed", isBlueRilis ? "text-slate-300" : isWinter ? "text-[#285a78]" : "text-slate-600")}>
+                                {lang === 'id'
+                                  ? 'Seluruh antarmuka berubah menjadi musim dingin beku dengan embun es, garis retakan statis, dan warna biru salju tanpa animasi. Khusus badge Admin tanpa perlu kode redeem.'
+                                  : 'Transforms the entire UI into a cold, static frozen winter look with frost borders, subtle ice cracks, and snow-blue surfaces without animations. Exclusive to Admin badge without redeem code.'}
+                              </p>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => handleSelectAppStyle('winter_2026_bluefox')}
+                            disabled={currentAppStyle === 'winter_2026_bluefox'}
+                            className={cn(
+                              "w-full py-2.5 px-4 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer",
+                              currentAppStyle === 'winter_2026_bluefox'
+                                ? "bg-[#d8effb] text-[#17577c] border border-[#5ea8d4] cursor-default"
+                                : "bg-[#17577c] hover:bg-[#124868] text-white shadow-sm"
+                            )}
+                          >
+                            {currentAppStyle === 'winter_2026_bluefox' ? (
+                              <>
+                                <Check size={14} className="stroke-[3]" />
+                                <span>{lang === 'id' ? 'Aktif Saat Ini' : 'Currently Active'}</span>
+                              </>
+                            ) : (
+                              <span>{lang === 'id' ? 'Terapkan winter 2026 bluefox' : 'Apply winter 2026 bluefox'}</span>
+                            )}
+                          </button>
+                        </div>
+                      )}
                     </div>
                   </div>
                 )}

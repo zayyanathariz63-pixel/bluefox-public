@@ -186,3 +186,210 @@ body {
   animation: flashSweep 5s ease-in-out infinite;
 }
 
+/* =====================================================================
+   WINTER 2026 BLUEFOX — Static Frozen Frost UI (No Animations)
+   Palette matched to pasted HTML frost/ice aesthetic
+   ===================================================================== */
+html[data-app-style="winter_2026_bluefox"] {
+  --theme-bg: #eefaff;
+  --theme-font: #103247;
+  --theme-cta: #17577c;
+  --theme-border: #73b4da;
+  --theme-hover: #0f4463;
+  --theme-surface: #e0f2fd;
+  color-scheme: light;
+}
+
+html[data-app-style="winter_2026_bluefox"] body {
+  background-color: #eaf6fd;
+  background-image:
+    radial-gradient(ellipse at 0% 0%, rgba(176, 222, 248, 0.52) 0%, transparent 48%),
+    radial-gradient(ellipse at 100% 0%, rgba(176, 222, 248, 0.45) 0%, transparent 46%),
+    radial-gradient(ellipse at 50% 100%, rgba(154, 212, 245, 0.42) 0%, transparent 55%),
+    linear-gradient(180deg, #fafcfe 0%, #eefaff 48%, #dceffb 100%);
+  background-attachment: fixed;
+  color: #103247;
+}
+
+/* Static frost sheet background replacing clean grid */
+html[data-app-style="winter_2026_bluefox"] .app-clean-grid {
+  background-color: #eefaff;
+  background-image:
+    linear-gradient(to right, rgba(115, 180, 218, 0.18) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(115, 180, 218, 0.18) 1px, transparent 1px),
+    radial-gradient(ellipse at 0% 0%, rgba(176, 222, 248, 0.55) 0%, transparent 46%),
+    radial-gradient(ellipse at 100% 100%, rgba(140, 196, 228, 0.42) 0%, transparent 50%),
+    linear-gradient(180deg, #fafcfe 0%, #eefaff 50%, #dff2fc 100%);
+  background-size: 28px 28px, 28px 28px, 100% 100%, 100% 100%, 100% 100%;
+}
+
+html[data-app-style="winter_2026_bluefox"] .app-subtle-grid {
+  background-image: radial-gradient(rgba(115, 180, 218, 0.45) 1.2px, transparent 1.2px);
+  background-size: 18px 18px;
+}
+
+/* Static icy frost corner ferns & subtle hairline cracks overlay (zero JS, zero motion) */
+.winter-frost-backdrop {
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260' viewBox='0 0 260 260' fill='none'%3E%3Cpath d='M0 0 L86 44 L142 98 M28 14 L52 62 M58 30 L102 26 M86 44 L118 72 M10 46 L48 86 L72 138 M48 86 L20 116 M48 86 L84 96 M142 98 L166 112 M142 98 L152 134' stroke='%235ea8d4' stroke-opacity='0.42' stroke-width='1.5' stroke-linecap='round'/%3E%3Cpath d='M0 0 L18 74 L38 128 M18 74 L58 64 M18 74 L6 106' stroke='%23ffffff' stroke-opacity='0.85' stroke-width='2' stroke-linecap='round'/%3E%3Cpath d='M0 0 L62 12 L116 20 M62 12 L84 34' stroke='%237ab8da' stroke-opacity='0.34' stroke-width='1.2' stroke-linecap='round'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260' viewBox='0 0 260 260' fill='none'%3E%3Cpath d='M260 0 L174 44 L118 98 M232 14 L208 62 M202 30 L158 26 M174 44 L142 72 M250 46 L212 86 L188 138 M212 86 L240 116 M212 86 L176 96 M118 98 L94 112 M118 98 L108 134' stroke='%235ea8d4' stroke-opacity='0.4' stroke-width='1.5' stroke-linecap='round'/%3E%3Cpath d='M260 0 L242 74 L222 128 M242 74 L202 64 M242 74 L254 106' stroke='%23ffffff' stroke-opacity='0.82' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='190' viewBox='0 0 240 190' fill='none'%3E%3Cpath d='M0 190 L52 142 L118 118 M52 142 L36 96 M52 142 L94 166 M0 156 L42 126 M26 190 L78 158 L138 148' stroke='%2373b4da' stroke-opacity='0.34' stroke-width='1.4' stroke-linecap='round'/%3E%3Cpath d='M0 190 L38 138 L66 84' stroke='%23ffffff' stroke-opacity='0.78' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='190' viewBox='0 0 240 190' fill='none'%3E%3Cpath d='M240 190 L188 142 L122 118 M188 142 L204 96 M188 142 L146 166 M240 156 L198 126 M214 190 L162 158 L102 148' stroke='%2373b4da' stroke-opacity='0.34' stroke-width='1.4' stroke-linecap='round'/%3E%3Cpath d='M240 190 L202 138 L174 84' stroke='%23ffffff' stroke-opacity='0.78' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-position: top left, top right, bottom left, bottom right;
+  background-repeat: no-repeat, no-repeat, no-repeat, no-repeat;
+  box-shadow: inset 0 0 54px rgba(80, 170, 225, 0.28), inset 0 0 12px rgba(255, 255, 255, 0.72);
+}
+
+.winter-frost-panel {
+  background: linear-gradient(160deg, rgba(250, 252, 254, 0.94) 0%, rgba(230, 247, 255, 0.92) 55%, rgba(214, 239, 253, 0.9) 100%);
+  border-color: #7ab8da;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), inset 0 0 18px rgba(140, 196, 228, 0.25), 0 6px 20px rgba(75, 160, 210, 0.14);
+}
+
+.winter-frost-card {
+  background: linear-gradient(165deg, rgba(250, 253, 255, 0.94) 0%, rgba(230, 247, 255, 0.9) 100%);
+  border-color: #8cc4e4;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 0 14px rgba(176, 222, 248, 0.35), 0 3px 10px rgba(75, 160, 210, 0.12);
+}
+
+/* Custom Frozen Scrollbar */
+html[data-app-style="winter_2026_bluefox"] ::-webkit-scrollbar-track {
+  background: #e6f7ff;
+}
+html[data-app-style="winter_2026_bluefox"] ::-webkit-scrollbar-thumb {
+  background: #7ab8da;
+  border-radius: 6px;
+  border: 1px solid #d8effb;
+}
+html[data-app-style="winter_2026_bluefox"] ::-webkit-scrollbar-thumb:hover {
+  background: #5ea8d4;
+}
+
+/* Markdown Styling — Frozen Ice Palette */
+html[data-app-style="winter_2026_bluefox"] .markdown-body {
+  color: #103247;
+}
+html[data-app-style="winter_2026_bluefox"] .markdown-body strong,
+html[data-app-style="winter_2026_bluefox"] .markdown-body b {
+  color: #17577c;
+}
+html[data-app-style="winter_2026_bluefox"] .markdown-body h1,
+html[data-app-style="winter_2026_bluefox"] .markdown-body h2,
+html[data-app-style="winter_2026_bluefox"] .markdown-body h3,
+html[data-app-style="winter_2026_bluefox"] .markdown-body h4 {
+  color: #0e2d40;
+}
+html[data-app-style="winter_2026_bluefox"] .markdown-body code {
+  background: #e0f2fd;
+  color: #17577c;
+  border-color: #8cc4e4;
+}
+html[data-app-style="winter_2026_bluefox"] .markdown-body pre {
+  background: #0e2d40;
+  color: #eefaff;
+  border-color: #5ea8d4;
+}
+html[data-app-style="winter_2026_bluefox"] .markdown-body pre code {
+  background: transparent;
+  color: inherit;
+  border: none;
+}
+html[data-app-style="winter_2026_bluefox"] .markdown-body a {
+  color: #17577c;
+}
+html[data-app-style="winter_2026_bluefox"] .markdown-body a:hover {
+  color: #06b0d2;
+}
+html[data-app-style="winter_2026_bluefox"] .markdown-body blockquote {
+  border-left-color: #5ea8d4;
+  background: rgba(224, 242, 253, 0.72);
+  color: #285a78;
+}
+html[data-app-style="winter_2026_bluefox"] .markdown-body th {
+  background: #d8effb;
+  color: #0e2d40;
+  border-color: #8cc4e4;
+}
+html[data-app-style="winter_2026_bluefox"] .markdown-body td {
+  background: rgba(250, 252, 254, 0.8);
+  color: #285a78;
+  border-color: #b6dcf2;
+}
+
+/* Global frozen surfaces across modals, cards, bubbles, popups, headers & inputs */
+html[data-app-style="winter_2026_bluefox"] :is(.bg-white, .bg-white\/95, .bg-white\/90, .bg-white\/80) {
+  background-color: rgba(242, 250, 255, 0.94);
+}
+html[data-app-style="winter_2026_bluefox"] :is(.bg-slate-50, .bg-slate-50\/80, .bg-slate-50\/70, .bg-slate-50\/50) {
+  background-color: rgba(228, 245, 254, 0.86);
+}
+html[data-app-style="winter_2026_bluefox"] :is(.bg-slate-100, .bg-slate-100\/80) {
+  background-color: rgba(214, 239, 253, 0.88);
+}
+html[data-app-style="winter_2026_bluefox"] :is(.bg-slate-200, .bg-slate-200\/70) {
+  background-color: rgba(186, 224, 246, 0.85);
+}
+html[data-app-style="winter_2026_bluefox"] :is(.border-slate-100, .border-slate-200, .border-slate-200\/80, .border-slate-300, .border-slate-300\/80) {
+  border-color: #8cc4e4;
+}
+html[data-app-style="winter_2026_bluefox"] :is(.divide-slate-100, .divide-slate-200) > :not(:first-child) {
+  border-color: #b0def8;
+}
+html[data-app-style="winter_2026_bluefox"] :is(.text-slate-900, .text-slate-800) {
+  color: #0f3247;
+}
+html[data-app-style="winter_2026_bluefox"] :is(.text-slate-700, .text-slate-600) {
+  color: #285a78;
+}
+html[data-app-style="winter_2026_bluefox"] .text-slate-500 {
+  color: #3f7391;
+}
+html[data-app-style="winter_2026_bluefox"] .text-slate-400 {
+  color: #5b8fad;
+}
+html[data-app-style="winter_2026_bluefox"] :is(.bg-blue-600, .bg-blue-700) {
+  background-color: #17577c;
+  color: #fafcfe;
+}
+html[data-app-style="winter_2026_bluefox"] :is(.hover\:bg-blue-700:hover, .hover\:bg-blue-600:hover, .hover\:bg-blue-500:hover) {
+  background-color: #124868;
+}
+html[data-app-style="winter_2026_bluefox"] :is(.bg-blue-50, .bg-blue-50\/80, .bg-blue-50\/70, .bg-blue-50\/50, .bg-blue-50\/40, .bg-blue-50\/20) {
+  background-color: rgba(212, 238, 253, 0.85);
+}
+html[data-app-style="winter_2026_bluefox"] :is(.border-blue-100, .border-blue-200, .border-blue-200\/80, .border-blue-300) {
+  border-color: #73b4da;
+}
+html[data-app-style="winter_2026_bluefox"] :is(.text-blue-600, .text-blue-700) {
+  color: #17577c;
+}
+html[data-app-style="winter_2026_bluefox"] :is(.hover\:bg-slate-100:hover, .hover\:bg-slate-50:hover, .hover\:bg-slate-50\/80:hover) {
+  background-color: rgba(196, 230, 250, 0.78);
+}
+html[data-app-style="winter_2026_bluefox"] :is(.bg-slate-900, .bg-slate-800) {
+  background-color: #17577c;
+}
+html[data-app-style="winter_2026_bluefox"] :is(.hover\:bg-slate-800:hover, .hover\:bg-slate-700:hover) {
+  background-color: #114461;
+}
+/* Keep dark code block containers deep glacier blue and readable */
+html[data-app-style="winter_2026_bluefox"] :is(.bg-\[\#0f172a\], .bg-\[\#1e293b\]) {
+  background-color: #0e2d40;
+  border-color: #5ea8d4;
+}
+html[data-app-style="winter_2026_bluefox"] :is(input, textarea, select):not([type="checkbox"]):not([type="radio"]) {
+  color: #103247;
+}
+html[data-app-style="winter_2026_bluefox"] :is(input, textarea)::placeholder {
+  color: #6596b3;
+}
+html[data-app-style="winter_2026_bluefox"] ::selection {
+  background-color: rgba(94, 168, 212, 0.35);
+  color: #0e2d40;
+}
+/* Disable ambient decorative pulse/bounce animations inside winter theme UI */
+html[data-app-style="winter_2026_bluefox"] .winter-static-only {
+  animation: none !important;
+  transition: none !important;
+}
+
