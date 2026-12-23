@@ -28,6 +28,7 @@ import { BluefoxLiveModal } from './components/BluefoxLiveModal';
 import { SessionExpiredModal } from './components/SessionExpiredModal';
 import { LiveChatInvitePage } from './components/LiveChatInvitePage';
 import { BluefoxLiveChatRoom } from './components/BluefoxLiveChatRoom';
+import { AccountIceAnimation, AccountIceAnimationHandle } from './components/AccountIceAnimation';
 import { 
   SavedAccount, 
   recordCurrentSession, 
@@ -813,6 +814,9 @@ export default function App() {
   const isUserStoppedRef = useRef(false);
   const typewriterIntervalRef = useRef<any>(null);
   const isExchangingRef = useRef(false);
+  const accountPanelRef = useRef<HTMLDivElement>(null);
+  const accountContentRef = useRef<HTMLDivElement>(null);
+  const accountIceAnimRef = useRef<AccountIceAnimationHandle>(null);
 
   // Rekam akun aktif saat ini ke daftar akun lokal perangkat (localStorage)
   useEffect(() => {
@@ -5478,97 +5482,115 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
               </div>
 
               {/* 3. BAGIAN BAWAH: Profil User & Logout */}
-              <div className={cn(
-                "p-4 border-t flex flex-col gap-3 transition-colors",
-                isBlueRilis ? "border-blue-500/20 bg-slate-900/60" : "border-slate-200 bg-slate-50/50"
-              )}>
-                <div className="flex items-center gap-3 px-2">
-                  <UserGradientAvatar 
-                    userId={user?.id}
-                    email={user?.email}
-                    name={user?.user_metadata?.full_name}
-                    size="md"
-                    className="w-10 h-10 rounded-xl"
-                  />
-                  <div className="flex flex-col min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-1">
-                      <span className={cn(
-                        "text-sm font-semibold truncate",
-                        isBlueRilis ? "text-slate-100" : "text-slate-900"
-                      )}>
-                        {user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'TMPA User'}
-                      </span>
-                      <div className="flex flex-col items-end shrink-0">
-                        <span className="text-[10px] uppercase font-bold tracking-wider text-blue-500">
-                          {userTier}
+              <div
+                ref={accountPanelRef}
+                className={cn(
+                  "relative overflow-x-clip border-t transition-colors",
+                  isBlueRilis ? "border-blue-500/20 bg-slate-900/60" : "border-slate-200 bg-slate-50/50"
+                )}
+              >
+                <div
+                  ref={accountContentRef}
+                  className="p-4 flex flex-col gap-3"
+                >
+                  <div className="flex items-center gap-3 px-2">
+                    <UserGradientAvatar 
+                      userId={user?.id}
+                      email={user?.email}
+                      name={user?.user_metadata?.full_name}
+                      size="md"
+                      className="w-10 h-10 rounded-xl"
+                    />
+                    <div className="flex flex-col min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className={cn(
+                          "text-sm font-semibold truncate",
+                          isBlueRilis ? "text-slate-100" : "text-slate-900"
+                        )}>
+                          {user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'TMPA User'}
                         </span>
-                        {roleBadge && (
-                          <RoleBadgePill role={roleBadge} size="xs" className="mt-0.5" />
+                        <div className="flex flex-col items-end shrink-0">
+                          <span className="text-[10px] uppercase font-bold tracking-wider text-blue-500">
+                            {userTier}
+                          </span>
+                          {roleBadge && (
+                            <RoleBadgePill role={roleBadge} size="xs" className="mt-0.5" />
+                          )}
+                        </div>
+                      </div>
+                      <span className={cn(
+                        "text-xs truncate",
+                        isBlueRilis ? "text-slate-400" : "text-slate-500"
+                      )} title={user?.email || ''}>
+                        {user?.email || (lang === 'id' ? 'Sesi tidak aktif' : 'No active session')}
+                      </span>
+                      <div className="flex items-center gap-1.5 mt-0.5">
+                        <span className="text-[10px] font-mono text-slate-400 truncate" title={user?.id || 'UUID'}>
+                          ID: {user?.id ? `${user.id.slice(0, 8)}...${user.id.slice(-4)}` : (lang === 'id' ? 'Tidak ada sesi' : 'No session')}
+                        </span>
+                        {user?.id && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              accountIceAnimRef.current?.notifyActivity();
+                              navigator.clipboard.writeText(user.id);
+                              setShowActionToast(lang === 'id' ? 'ID Pengguna disalin!' : 'User ID copied!');
+                              setTimeout(() => setShowActionToast(null), 2000);
+                            }}
+                            className="text-slate-400 hover:text-slate-600 p-0.5 rounded cursor-pointer transition-colors"
+                            title={lang === 'id' ? 'Salin UUID' : 'Copy UUID'}
+                          >
+                            <Copy size={11} />
+                          </button>
                         )}
                       </div>
                     </div>
-                    <span className={cn(
-                      "text-xs truncate",
-                      isBlueRilis ? "text-slate-400" : "text-slate-500"
-                    )} title={user?.email || ''}>
-                      {user?.email || (lang === 'id' ? 'Sesi tidak aktif' : 'No active session')}
-                    </span>
-                    <div className="flex items-center gap-1.5 mt-0.5">
-                      <span className="text-[10px] font-mono text-slate-400 truncate" title={user?.id || 'UUID'}>
-                        ID: {user?.id ? `${user.id.slice(0, 8)}...${user.id.slice(-4)}` : (lang === 'id' ? 'Tidak ada sesi' : 'No session')}
-                      </span>
-                      {user?.id && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            navigator.clipboard.writeText(user.id);
-                            setShowActionToast(lang === 'id' ? 'ID Pengguna disalin!' : 'User ID copied!');
-                            setTimeout(() => setShowActionToast(null), 2000);
-                          }}
-                          className="text-slate-400 hover:text-slate-600 p-0.5 rounded cursor-pointer transition-colors"
-                          title={lang === 'id' ? 'Salin UUID' : 'Copy UUID'}
-                        >
-                          <Copy size={11} />
-                        </button>
+                  </div>
+                  
+                  {/* DUA TOMBOL DI BAWAH ACCOUNT USER */}
+                  <div className="flex flex-col gap-2 pt-1">
+                    {/* 1. Chos account */}
+                    <button 
+                      type="button"
+                      onClick={() => {
+                        setIsChooseAccountOpen(true);
+                        setIsSidebarOpen(false);
+                      }}
+                      className={cn(
+                        "flex items-center justify-between w-full px-3.5 py-2.5 rounded-xl border text-sm font-semibold cursor-pointer shadow-2xs group transition-all",
+                        isBlueRilis 
+                          ? "border-blue-500/30 bg-slate-800/60 hover:bg-slate-750 text-slate-200 hover:text-white" 
+                          : "border-slate-200 bg-white hover:bg-blue-50/70 hover:border-blue-300 text-slate-700 hover:text-blue-700"
                       )}
-                    </div>
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <Users size={17} className="text-blue-500 group-hover:scale-110 transition-transform" />
+                        <span>{lang === 'id' ? 'Chos account' : 'Choose account'}</span>
+                      </div>
+                      <ChevronDown size={15} className="text-slate-400 group-hover:text-blue-500 -rotate-90 transition-transform" />
+                    </button>
+
+                    {/* 2. Logout pada umumnya */}
+                    <button 
+                      type="button"
+                      onClick={handleLogout}
+                      className="flex items-center w-full gap-2.5 px-3.5 py-2.5 text-rose-600 hover:text-rose-700 hover:bg-rose-50 rounded-xl transition-colors text-sm font-semibold cursor-pointer border border-transparent hover:border-rose-200"
+                    >
+                      <LogOut size={17} />
+                      <span>{t.logout}</span>
+                    </button>
                   </div>
                 </div>
-                
-                {/* DUA TOMBOL DI BAWAH ACCOUNT USER */}
-                <div className="flex flex-col gap-2 pt-1">
-                  {/* 1. Chos account */}
-                  <button 
-                    type="button"
-                    onClick={() => {
-                      setIsChooseAccountOpen(true);
-                      setIsSidebarOpen(false);
-                    }}
-                    className={cn(
-                      "flex items-center justify-between w-full px-3.5 py-2.5 rounded-xl border text-sm font-semibold cursor-pointer shadow-2xs group transition-all",
-                      isBlueRilis 
-                        ? "border-blue-500/30 bg-slate-800/60 hover:bg-slate-750 text-slate-200 hover:text-white" 
-                        : "border-slate-200 bg-white hover:bg-blue-50/70 hover:border-blue-300 text-slate-700 hover:text-blue-700"
-                    )}
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <Users size={17} className="text-blue-500 group-hover:scale-110 transition-transform" />
-                      <span>{lang === 'id' ? 'Chos account' : 'Choose account'}</span>
-                    </div>
-                    <ChevronDown size={15} className="text-slate-400 group-hover:text-blue-500 -rotate-90 transition-transform" />
-                  </button>
 
-                  {/* 2. Logout pada umumnya */}
-                  <button 
-                    type="button"
-                    onClick={handleLogout}
-                    className="flex items-center w-full gap-2.5 px-3.5 py-2.5 text-rose-600 hover:text-rose-700 hover:bg-rose-50 rounded-xl transition-colors text-sm font-semibold cursor-pointer border border-transparent hover:border-rose-200"
-                  >
-                    <LogOut size={17} />
-                    <span>{t.logout}</span>
-                  </button>
-                </div>
+                {/* Animasi es & musim dingin pada bagian akun (es muncul di detik ke-3) */}
+                <AccountIceAnimation
+                  ref={accountIceAnimRef}
+                  containerRef={accountPanelRef}
+                  contentRef={accountContentRef}
+                  freezeDelayMs={3000}
+                  isBlueRilis={isBlueRilis}
+                />
               </div>
             </motion.div>
           </>
