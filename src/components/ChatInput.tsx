@@ -18,7 +18,7 @@ import {
 import { MOTION_PRESETS, MOTION_MODELS, formatMotionModelName } from '../lib/motion';
 import { getAppStyle, AppStyle } from '../lib/styleManager';
 import { startRecording, stopAndSendRecording, cancelRecording, attachAudioVolumeListener, stopAudioVolumeListener } from '../lib/voiceRecorder';
-import { isUserAdmin } from '../lib/accountManager';
+import { isUserAdmin, hasWinterStyleAccess } from '../lib/accountManager';
 import { MediaExtractProgressModal } from './MediaExtractProgressModal';
 import {
   detectVideoOrAudioKind,
@@ -108,7 +108,7 @@ export function ChatInput({
 
   const isBlueRilis = currentStyle === 'blue_rilis';
   const isMotionAdmin = isUserAdmin(user);
-  const isWinter = isMotionAdmin && currentStyle === 'winter_2026_bluefox';
+  const isWinter = hasWinterStyleAccess(user) && currentStyle === 'winter_2026_bluefox';
   const canShowBluefoxLive = Boolean(onOpenBluefoxLive);
 
   // KEBUTUHAN 4 & 5: Auto-recovery jika refresh cepat setelah send atau draft < 15 menit

@@ -247,7 +247,7 @@ export function applyGtaBuffDiscount(value: number): number {
 
 export function formatDiscountedPercent(basePercent: number, discountPct?: number): string {
   const pct = typeof discountPct === 'number' ? discountPct : getActiveQuotaDiscountPercent();
-  const multiplier = pct === 30 ? GTA_LIMIT_30_MULTIPLIER : pct === 20 ? GTA_BUFF_MULTIPLIER : 1;
+  const multiplier = pct === 50 ? 0.5 : pct === 30 ? GTA_LIMIT_30_MULTIPLIER : pct === 20 ? GTA_BUFF_MULTIPLIER : 1;
   const val = Number((basePercent * multiplier).toFixed(1));
   return Number.isInteger(val) ? `${val}%` : `${val}%`;
 }

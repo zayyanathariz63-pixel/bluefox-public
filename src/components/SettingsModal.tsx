@@ -16,7 +16,9 @@ import {
   getUserRoleBadge,
   hasSessionPassAccess,
   hasUnlimitedQuotaAccess,
+  hasWinterStyleAccess,
   isUserAdmin,
+  isUserKonco,
 } from '../lib/accountManager';
 import { RoleBadgePill } from './RoleBadgePill';
 import { 
@@ -135,14 +137,17 @@ export function SettingsModal({
   const roleBadge = getUserRoleBadge(user);
   const isAdmin = roleBadge === 'admin';
   const isCoAdmin = roleBadge === 'co-admin';
-  const isBlueRilis = currentAppStyle === 'blue_rilis';
-  const isWinter = isAdmin && currentAppStyle === 'winter_2026_bluefox';
+  const isKonco = isUserKonco(user);
+  const canUseWinter = hasWinterStyleAccess(user);
+  const isBlueRilis = !isKonco && currentAppStyle === 'blue_rilis';
+  const isWinter = canUseWinter && currentAppStyle === 'winter_2026_bluefox';
   const canAccessSessionPass = hasSessionPassAccess(user);
-  const hasNoLimit = isDevMode || hasUnlimitedQuotaAccess(user);
+  const hasNoLimit = isKonco ? false : (isDevMode || hasUnlimitedQuotaAccess(user));
   const [isSessionPassOpen, setIsSessionPassOpen] = useState<boolean>(false);
   const [gtaBuffActive, setGtaBuffActive] = useState<boolean>(() => isGtaBuffActive());
   const [gtbLimit30Active, setGtbLimit30Active] = useState<boolean>(() => hasGtbLimit30Active());
   const [activeDiscountPct, setActiveDiscountPct] = useState<number>(() => getActiveQuotaDiscountPercent());
+  const effectiveDiscountPct = isKonco ? 50 : activeDiscountPct;
   const [gtaBuffTimer, setGtaBuffTimer] = useState<string>(() => formatGtaBuffRemaining());
 
   const [liveLlmModel, setLiveLlmModel] = useState<string>(() => getSavedBluefoxLiveLlmModel());
@@ -186,6 +191,14 @@ export function SettingsModal({
   }, []);
 
   async function submitStyleRedeem(inputCode: string) {
+    if (isKonco) {
+      const msg = lang === 'id'
+        ? 'Akun Konco hanya dapat menggunakan style winter 2026 bluefox.'
+        : 'Konco account can only use the winter 2026 bluefox style.';
+      setStyleRedeemError(msg);
+      alert(msg);
+      return;
+    }
     const code = (inputCode || '').trim();
     if (!code) {
       alert(lang === 'id' ? 'Silakan masukkan kode redeem style!' : 'Please enter a style redeem code!');
@@ -219,7 +232,11 @@ export function SettingsModal({
   }
 
   function handleSelectAppStyle(styleId: AppStyle) {
-    if (styleId === 'winter_2026_bluefox' && !isAdmin) {
+    if (styleId === 'winter_2026_bluefox' && !canUseWinter) {
+      return;
+    }
+    if (isKonco && styleId === 'blue_rilis') {
+      showToast(lang === 'id' ? 'Akun Konco khusus hanya dapat memakai style winter 2026 bluefox.' : 'Konco account can only use winter 2026 bluefox style.');
       return;
     }
     if (styleId !== 'normal' && styleId !== 'winter_2026_bluefox' && !unlockedStyles.includes(styleId)) {
@@ -251,6 +268,14 @@ export function SettingsModal({
 
   // A. Saat User Redeem Kode (Sesuai spesifikasi prompt klien)
   async function submitRedeemCode(inputCode: string) {
+    if (isKonco) {
+      const msg = lang === 'id'
+        ? 'Mode Development dinonaktifkan untuk akun Konco. Kuota wajib melalui Supabase dengan diskon 50% setiap jawaban.'
+        : 'Development Mode is disabled for Konco accounts. Quota is enforced via Supabase with a 50% discount per answer.';
+      setRedeemError(msg);
+      alert(msg);
+      return;
+    }
     const code = (inputCode || '').trim();
     if (!code) {
       alert(lang === 'id' ? 'Silakan masukkan kode undangan!' : 'Please enter an invite code!');
@@ -565,12 +590,16 @@ export function SettingsModal({
                   <div className="flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
                       <h3 className="text-[17px] font-semibold text-slate-900">{t.usageLimits}</h3>
-                      {hasNoLimit && (
+                      {hasNoLimit ? (
                         <span className="text-[10px] font-bold uppercase bg-emerald-100 text-emerald-800 border border-emerald-300 px-2 py-0.5 rounded-full font-mono flex items-center gap-1 shadow-2xs">
                           <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
                           Tanpa Batas
                         </span>
-                      )}
+                      ) : isKonco ? (
+                        <span className="text-[10px] font-bold uppercase bg-[#e0f2fd] text-[#17577c] border border-[#73b4da] px-2 py-0.5 rounded-full font-mono">
+                          Konco 50% OFF
+                        </span>
+                      ) : null}
                     </div>
                     <p className="text-sm text-slate-500 mt-0.5">{t.usageLimitsDesc}</p>
                   </div>
@@ -583,18 +612,24 @@ export function SettingsModal({
                 >
                   <div className={cn(
                     "mt-1 flex-shrink-0 transition-colors p-2 rounded-xl",
-                    isDevMode 
-                      ? "text-emerald-600 bg-emerald-50 group-hover:bg-emerald-100" 
-                      : "text-slate-400 group-hover:text-purple-600 bg-slate-100 group-hover:bg-purple-50"
+                    isKonco
+                      ? "text-[#17577c] bg-[#e0f2fd]"
+                      : isDevMode 
+                        ? "text-emerald-600 bg-emerald-50 group-hover:bg-emerald-100" 
+                        : "text-slate-400 group-hover:text-purple-600 bg-slate-100 group-hover:bg-purple-50"
                   )}>
                     <Key size={20} strokeWidth={2} />
                   </div>
                   <div className="flex-1">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <h3 className="text-[17px] font-semibold text-slate-900 group-hover:text-purple-600 transition-colors">
                         {t.redeemCode}
                       </h3>
-                      {hasNoLimit ? (
+                      {isKonco ? (
+                        <span className="text-[10px] font-semibold uppercase bg-[#e0f2fd] text-[#17577c] border border-[#73b4da] px-2 py-0.5 rounded-full font-mono">
+                          Nonaktif (Konco)
+                        </span>
+                      ) : hasNoLimit ? (
                         <span className="text-[10px] font-bold uppercase bg-emerald-100 text-emerald-800 border border-emerald-300 px-2 py-0.5 rounded-full font-mono flex items-center gap-1 shadow-2xs">
                           <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
                           No Limit Aktif
@@ -641,12 +676,12 @@ export function SettingsModal({
                       )}>
                         {t.styleApp || 'Style App'}
                       </h3>
-                      {currentAppStyle === 'blue_rilis' ? (
+                      {!isKonco && currentAppStyle === 'blue_rilis' ? (
                         <span className="text-[10px] font-bold uppercase bg-blue-500/20 text-blue-300 border border-blue-400/30 px-2 py-0.5 rounded-full font-mono flex items-center gap-1 shadow-2xs backdrop-blur-xs">
                           <Sparkles size={11} className="text-blue-300 animate-pulse" />
                           Blue Rilis
                         </span>
-                      ) : isAdmin && currentAppStyle === 'winter_2026_bluefox' ? (
+                      ) : canUseWinter && currentAppStyle === 'winter_2026_bluefox' ? (
                         <span className="text-[10px] font-bold bg-[#dff2fc] text-[#17577c] border border-[#73b4da] px-2 py-0.5 rounded-full font-mono">
                           winter 2026 bluefox
                         </span>
@@ -657,13 +692,17 @@ export function SettingsModal({
                       )}
                     </div>
                     <p className={cn("text-sm mt-0.5", isBlueRilis ? "text-slate-400" : isWinter ? "text-[#285a78]" : "text-slate-500")}>
-                      {isAdmin
+                      {isKonco
                         ? (lang === 'id'
-                            ? 'Pilih gaya antarmuka aplikasi (Normal, Blue Rilis, atau winter 2026 bluefox)'
-                            : 'Choose app interface style (Normal, Blue Rilis, or winter 2026 bluefox)')
-                        : (lang === 'id'
-                            ? 'Pilih gaya antarmuka aplikasi (Normal Style atau Blue Rilis Style)'
-                            : 'Choose app interface style (Normal Style or Blue Rilis Style)')}
+                            ? 'Akses style khusus Konco: winter 2026 bluefox'
+                            : 'Konco exclusive style access: winter 2026 bluefox')
+                        : isAdmin
+                          ? (lang === 'id'
+                              ? 'Pilih gaya antarmuka aplikasi (Normal, Blue Rilis, atau winter 2026 bluefox)'
+                              : 'Choose app interface style (Normal, Blue Rilis, or winter 2026 bluefox)')
+                          : (lang === 'id'
+                              ? 'Pilih gaya antarmuka aplikasi (Normal Style atau Blue Rilis Style)'
+                              : 'Choose app interface style (Normal Style or Blue Rilis Style)')}
                     </p>
                   </div>
                 </button>
@@ -1099,6 +1138,10 @@ export function SettingsModal({
                                 ? (lang === 'id'
                                     ? 'Akses: Session Pass GTB + Batas No Limit (Tanpa Batas)'
                                     : 'Access: Session Pass GTB + Unlimited (No Limit)')
+                                : isKonco
+                                ? (lang === 'id'
+                                    ? 'Akses: Style winter 2026 bluefox, Session Pass & Diskon Limit 50% (Supabase)'
+                                    : 'Access: winter 2026 bluefox style, Session Pass & 50% Limit Discount (Supabase)')
                                 : (lang === 'id'
                                     ? 'Akses Taster aktif'
                                     : 'Taster access active')}
@@ -1115,6 +1158,7 @@ export function SettingsModal({
                             <RoleBadgePill role="admin" size="xs" />
                             <RoleBadgePill role="taster" size="xs" />
                             <RoleBadgePill role="co-admin" size="xs" />
+                            <RoleBadgePill role="konco" size="xs" />
                           </div>
                           <span className="text-[11px] font-mono text-slate-500">
                             Taster: 0
@@ -1124,9 +1168,11 @@ export function SettingsModal({
                       <div>
                         <div className="flex items-center justify-between mb-1.5">
                           <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-                            {lang === 'id' ? 'Mode Pengembangan (No Limit)' : 'Development Mode (No Limit)'}
+                            {isKonco
+                              ? (lang === 'id' ? 'Status Limit Akun Konco' : 'Konco Account Limit Status')
+                              : (lang === 'id' ? 'Mode Pengembangan (No Limit)' : 'Development Mode (No Limit)')}
                           </label>
-                          {!isCoAdmin && (
+                          {!isCoAdmin && !isKonco && (
                             <button
                               type="button"
                               onClick={() => setCurrentView('redeem')}
@@ -1138,21 +1184,27 @@ export function SettingsModal({
                         </div>
                         <div className={cn(
                           "p-4 rounded-xl border flex items-center justify-between gap-3 shadow-xs",
-                          hasNoLimit 
-                            ? "bg-emerald-50/70 border-emerald-300 text-emerald-900" 
-                            : "bg-white border-slate-200 text-slate-700"
+                          isKonco
+                            ? "bg-[#eefaff] border-[#73b4da] text-[#0f3247]"
+                            : hasNoLimit 
+                              ? "bg-emerald-50/70 border-emerald-300 text-emerald-900" 
+                              : "bg-white border-slate-200 text-slate-700"
                         )}>
                           <div className="flex items-center gap-3">
                             <div className={cn(
                               "w-9 h-9 rounded-xl flex items-center justify-center shrink-0",
-                              hasNoLimit ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-400"
+                              isKonco
+                                ? "bg-[#d8effb] text-[#17577c]"
+                                : hasNoLimit ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-400"
                             )}>
                               <Key size={18} />
                             </div>
                             <div>
                               <div className="font-semibold text-sm flex items-center gap-2">
                                 <span>
-                                  {isCoAdmin
+                                  {isKonco
+                                    ? (lang === 'id' ? 'Limit Supabase (Diskon 50%)' : 'Supabase Limit (50% Discount)')
+                                    : isCoAdmin
                                     ? (lang === 'id' ? 'Co-admin No Limit (Tanpa Batas)' : 'Co-admin No Limit (Unlimited)')
                                     : isDevMode
                                     ? (lang === 'id' ? 'Aktif (Tanpa Batas Kuota)' : 'Active (No Limit)')
@@ -1162,8 +1214,12 @@ export function SettingsModal({
                                   <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
                                 )}
                               </div>
-                              <p className="text-xs text-slate-500 mt-0.5">
-                                {isCoAdmin
+                              <p className={cn("text-xs mt-0.5", isKonco ? "text-[#285a78]" : "text-slate-500")}>
+                                {isKonco
+                                  ? (lang === 'id'
+                                      ? 'Tautan Dev Mode dihapus untuk Konco. Setiap jawaban wajib lewat Supabase dengan diskon 50%.'
+                                      : 'Dev Mode is unlinked for Konco. Every answer is tracked via Supabase with 50% discount.')
+                                  : isCoAdmin
                                   ? (lang === 'id' ? 'Akun Co-admin otomatis memiliki batas No Limit tanpa batas.' : 'Co-admin accounts automatically have unlimited No Limit quota.')
                                   : isDevMode 
                                   ? (lang === 'id' ? 'Pengecekan batas kuota Supabase dilewati di perangkat ini.' : 'Supabase quota checks bypassed on this device.') 
@@ -1171,7 +1227,11 @@ export function SettingsModal({
                               </p>
                             </div>
                           </div>
-                          {isCoAdmin ? (
+                          {isKonco ? (
+                            <span className="text-[11px] font-bold uppercase px-2.5 py-1 rounded-lg bg-[#d8effb] text-[#17577c] border border-[#73b4da] shrink-0">
+                              Konco 50% OFF
+                            </span>
+                          ) : isCoAdmin ? (
                             <span className="text-[11px] font-bold uppercase px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-800 border border-emerald-300 shrink-0">
                               Tanpa Batas
                             </span>
@@ -1272,8 +1332,34 @@ export function SettingsModal({
                       </p>
                     </div>
 
+                    {/* Banner Konco 50% Discount (Wajib Supabase) */}
+                    {isKonco && (
+                      <div className="bg-[#eefaff] border border-[#73b4da] rounded-2xl p-4.5 flex items-start justify-between gap-3 shadow-xs">
+                        <div className="flex items-start gap-3">
+                          <div className="p-2 bg-[#d8effb] text-[#17577c] rounded-xl shrink-0 mt-0.5">
+                            <ShieldCheck size={18} />
+                          </div>
+                          <div>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <h4 className="font-bold text-[#0f3247] text-sm">
+                                {lang === 'id' ? 'Konco Limit Discount (-50% · Supabase)' : 'Konco Limit Discount (-50% · Supabase)'}
+                              </h4>
+                              <span className="text-[10px] font-bold bg-[#d8effb] text-[#17577c] border border-[#73b4da] px-2 py-0.5 rounded-full font-mono uppercase">
+                                50% OFF
+                              </span>
+                            </div>
+                            <p className="text-xs text-[#285a78] mt-1 leading-relaxed">
+                              {lang === 'id'
+                                ? 'Mode Development dihapus untuk akun Konco. Pemakaian kuota wajib dicatat lewat Supabase dengan diskon 50% setiap jawaban.'
+                                : 'Dev Mode is unlinked for Konco accounts. Quota usage is strictly tracked in Supabase with a 50% discount per answer.'}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
                     {/* Banner Indikator 1-Hour GTA Limit Buff (-20% Consumption) */}
-                    {gtaBuffActive && (
+                    {!isKonco && gtaBuffActive && (
                       <div className="bg-gradient-to-r from-[#3B146B] via-[#7B208F] to-[#C9349B] text-white rounded-2xl p-4 flex items-center justify-between gap-3 shadow-sm">
                         <div className="flex items-center gap-3">
                           <div className="w-10 h-10 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center text-[#FFB458] shrink-0">
@@ -1400,10 +1486,15 @@ export function SettingsModal({
                             {lang === 'id' ? 'Konsumsi kuota pencarian per 5 jam dan per minggu' : 'Search quota consumption per 5 hours and per week'}
                           </p>
                         </div>
-                        {activeDiscountPct > 0 && (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#3B146B] text-[#FFB458] text-[10px] font-extrabold uppercase tracking-wider">
+                        {effectiveDiscountPct > 0 && (
+                          <span className={cn(
+                            "inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider",
+                            isKonco
+                              ? "bg-[#e0f2fd] text-[#17577c] border border-[#73b4da]"
+                              : "bg-[#3B146B] text-[#FFB458]"
+                          )}>
                             <Zap size={11} strokeWidth={2.5} />
-                            {gtbLimit30Active ? 'GTB Limit 30% · 30% OFF' : '20% OFF'}
+                            {isKonco ? 'Konco · 50% OFF' : gtbLimit30Active ? 'GTB Limit 30% · 30% OFF' : '20% OFF'}
                           </span>
                         )}
                       </div>
@@ -1414,10 +1505,10 @@ export function SettingsModal({
                             <tr>
                               <th className="py-2.5 px-3.5">Jenis Pencarian</th>
                               <th className="py-2.5 px-3.5 text-blue-700">
-                                Per 5 Jam {activeDiscountPct > 0 && <span className="text-[#C9349B]">({activeDiscountPct}% OFF)</span>}
+                                Per 5 Jam {effectiveDiscountPct > 0 && <span className={isKonco ? "text-[#17577c]" : "text-[#C9349B]"}>({effectiveDiscountPct}% OFF)</span>}
                               </th>
                               <th className="py-2.5 px-3.5 text-emerald-700">
-                                Per Minggu {activeDiscountPct > 0 && <span className="text-[#C9349B]">({activeDiscountPct}% OFF)</span>}
+                                Per Minggu {effectiveDiscountPct > 0 && <span className={isKonco ? "text-[#17577c]" : "text-[#C9349B]"}>({effectiveDiscountPct}% OFF)</span>}
                               </th>
                             </tr>
                           </thead>
@@ -1431,20 +1522,20 @@ export function SettingsModal({
                               <tr key={row.name} className="hover:bg-slate-50/70">
                                 <td className="py-2 px-3.5 font-sans font-medium text-slate-900">{row.name}</td>
                                 <td className="py-2 px-3.5 text-blue-600 font-bold">
-                                  {activeDiscountPct > 0 ? (
+                                  {effectiveDiscountPct > 0 ? (
                                     <span className="inline-flex items-center gap-1.5">
                                       <span className="line-through text-slate-400 font-normal">{row.h}%</span>
-                                      <span className="text-[#7B208F]">{formatDiscountedPercent(row.h, activeDiscountPct)}</span>
+                                      <span className={isKonco ? "text-[#17577c]" : "text-[#7B208F]"}>{formatDiscountedPercent(row.h, effectiveDiscountPct)}</span>
                                     </span>
                                   ) : (
                                     `${row.h}%`
                                   )}
                                 </td>
                                 <td className="py-2 px-3.5 text-emerald-600 font-bold">
-                                  {activeDiscountPct > 0 ? (
+                                  {effectiveDiscountPct > 0 ? (
                                     <span className="inline-flex items-center gap-1.5">
                                       <span className="line-through text-slate-400 font-normal">{row.w}%</span>
-                                      <span className="text-[#7B208F]">{formatDiscountedPercent(row.w, activeDiscountPct)}</span>
+                                      <span className={isKonco ? "text-[#17577c]" : "text-[#7B208F]"}>{formatDiscountedPercent(row.w, effectiveDiscountPct)}</span>
                                     </span>
                                   ) : (
                                     `${row.w}%`
@@ -1453,17 +1544,17 @@ export function SettingsModal({
                               </tr>
                             ))}
                           </tbody>
-                          {activeDiscountPct > 0 && (
-                            <tfoot className="bg-[#3B146B]/5 border-t border-[#7B208F]/20 font-mono">
+                          {effectiveDiscountPct > 0 && (
+                            <tfoot className={cn("border-t font-mono", isKonco ? "bg-[#eefaff] border-[#73b4da]" : "bg-[#3B146B]/5 border-[#7B208F]/20")}>
                               <tr>
-                                <td className="py-2.5 px-3.5 font-sans font-bold text-[#3B146B]">
-                                  Total Limit ({activeDiscountPct}% OFF)
+                                <td className={cn("py-2.5 px-3.5 font-sans font-bold", isKonco ? "text-[#0f3247]" : "text-[#3B146B]")}>
+                                  Total Limit ({effectiveDiscountPct}% OFF)
                                 </td>
-                                <td className="py-2.5 px-3.5 font-extrabold text-[#7B208F]">
-                                  {activeDiscountPct === 30 ? '14.7% / 21%' : '16.8% / 21%'}
+                                <td className={cn("py-2.5 px-3.5 font-extrabold", isKonco ? "text-[#17577c]" : "text-[#7B208F]")}>
+                                  {effectiveDiscountPct === 50 ? '10.5% / 21%' : effectiveDiscountPct === 30 ? '14.7% / 21%' : '16.8% / 21%'}
                                 </td>
-                                <td className="py-2.5 px-3.5 font-extrabold text-[#7B208F]">
-                                  {activeDiscountPct === 30 ? '8.4% / 12%' : '9.6% / 12%'}
+                                <td className={cn("py-2.5 px-3.5 font-extrabold", isKonco ? "text-[#17577c]" : "text-[#7B208F]")}>
+                                  {effectiveDiscountPct === 50 ? '6% / 12%' : effectiveDiscountPct === 30 ? '8.4% / 12%' : '9.6% / 12%'}
                                 </td>
                               </tr>
                             </tfoot>
@@ -1476,9 +1567,14 @@ export function SettingsModal({
                           <h4 className="text-base font-bold text-slate-900">
                             {lang === 'id' ? 'Rincian Tarif Model AI' : 'AI Model Usage Rates'}
                           </h4>
-                          {activeDiscountPct > 0 && (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#3B146B] text-[#FFB458] text-[10px] font-extrabold uppercase tracking-wider">
-                              {gtbLimit30Active ? 'GTB Limit 30%' : '20% OFF'}
+                          {effectiveDiscountPct > 0 && (
+                            <span className={cn(
+                              "inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider",
+                              isKonco
+                                ? "bg-[#e0f2fd] text-[#17577c] border border-[#73b4da]"
+                                : "bg-[#3B146B] text-[#FFB458]"
+                            )}>
+                              {isKonco ? 'Konco 50% OFF' : gtbLimit30Active ? 'GTB Limit 30%' : '20% OFF'}
                             </span>
                           )}
                         </div>
@@ -1488,10 +1584,10 @@ export function SettingsModal({
                               <tr>
                                 <th className="py-2.5 px-3.5">Nama Model</th>
                                 <th className="py-2.5 px-3.5 text-blue-700">
-                                  Per 5 Jam {activeDiscountPct > 0 && <span className="text-[#C9349B]">({activeDiscountPct}% OFF)</span>}
+                                  Per 5 Jam {effectiveDiscountPct > 0 && <span className={isKonco ? "text-[#17577c]" : "text-[#C9349B]"}>({effectiveDiscountPct}% OFF)</span>}
                                 </th>
                                 <th className="py-2.5 px-3.5 text-emerald-700">
-                                  Per Minggu {activeDiscountPct > 0 && <span className="text-[#C9349B]">({activeDiscountPct}% OFF)</span>}
+                                  Per Minggu {effectiveDiscountPct > 0 && <span className={isKonco ? "text-[#17577c]" : "text-[#C9349B]"}>({effectiveDiscountPct}% OFF)</span>}
                                 </th>
                               </tr>
                             </thead>
@@ -1514,20 +1610,20 @@ export function SettingsModal({
                                     </span>
                                   </td>
                                   <td className="py-2 px-3.5 text-blue-600 font-bold">
-                                    {activeDiscountPct > 0 ? (
+                                    {effectiveDiscountPct > 0 ? (
                                       <span className="inline-flex items-center gap-1.5">
                                         <span className="line-through text-slate-400 font-normal">{row.h}%</span>
-                                        <span className="text-[#7B208F]">{formatDiscountedPercent(row.h, activeDiscountPct)}</span>
+                                        <span className={isKonco ? "text-[#17577c]" : "text-[#7B208F]"}>{formatDiscountedPercent(row.h, effectiveDiscountPct)}</span>
                                       </span>
                                     ) : (
                                       `${row.h}%`
                                     )}
                                   </td>
                                   <td className="py-2 px-3.5 text-emerald-600 font-bold">
-                                    {activeDiscountPct > 0 ? (
+                                    {effectiveDiscountPct > 0 ? (
                                       <span className="inline-flex items-center gap-1.5">
                                         <span className="line-through text-slate-400 font-normal">{row.w}%</span>
-                                        <span className="text-[#7B208F]">{formatDiscountedPercent(row.w, activeDiscountPct)}</span>
+                                        <span className={isKonco ? "text-[#17577c]" : "text-[#7B208F]"}>{formatDiscountedPercent(row.w, effectiveDiscountPct)}</span>
                                       </span>
                                     ) : (
                                       `${row.w}%`
@@ -1536,17 +1632,17 @@ export function SettingsModal({
                                 </tr>
                               ))}
                             </tbody>
-                            {activeDiscountPct > 0 && (
-                              <tfoot className="bg-[#3B146B]/5 border-t border-[#7B208F]/20 font-mono">
+                            {effectiveDiscountPct > 0 && (
+                              <tfoot className={cn("border-t font-mono", isKonco ? "bg-[#eefaff] border-[#73b4da]" : "bg-[#3B146B]/5 border-[#7B208F]/20")}>
                                 <tr>
-                                  <td className="py-2.5 px-3.5 font-sans font-bold text-[#3B146B]">
-                                    Total Limit ({activeDiscountPct}% OFF)
+                                  <td className={cn("py-2.5 px-3.5 font-sans font-bold", isKonco ? "text-[#0f3247]" : "text-[#3B146B]")}>
+                                    Total Limit ({effectiveDiscountPct}% OFF)
                                   </td>
-                                  <td className="py-2.5 px-3.5 font-extrabold text-[#7B208F]">
-                                    {activeDiscountPct === 30 ? '8.4% / 12%' : '9.6% / 12%'}
+                                  <td className={cn("py-2.5 px-3.5 font-extrabold", isKonco ? "text-[#17577c]" : "text-[#7B208F]")}>
+                                    {effectiveDiscountPct === 50 ? '6% / 12%' : effectiveDiscountPct === 30 ? '8.4% / 12%' : '9.6% / 12%'}
                                   </td>
-                                  <td className="py-2.5 px-3.5 font-extrabold text-[#7B208F]">
-                                    {activeDiscountPct === 30 ? '11.2% / 16%' : '12.8% / 16%'}
+                                  <td className={cn("py-2.5 px-3.5 font-extrabold", isKonco ? "text-[#17577c]" : "text-[#7B208F]")}>
+                                    {effectiveDiscountPct === 50 ? '8% / 16%' : effectiveDiscountPct === 30 ? '11.2% / 16%' : '12.8% / 16%'}
                                   </td>
                                 </tr>
                               </tfoot>
@@ -1555,15 +1651,20 @@ export function SettingsModal({
                         </div>
                       </div>
 
-                      {activeDiscountPct > 0 && (
-                        <div className="rounded-xl p-3.5 bg-[#3B146B] text-white flex items-center justify-between gap-3 text-xs flex-wrap">
-                          <span className="font-bold text-[#FFB458]">
-                            {gtbLimit30Active
-                              ? `GTB Limit 30% Aktif · Total Limit (${activeDiscountPct}% OFF)`
-                              : `Total Limit dari ${activeDiscountPct}% OFF (Kapasitas Efektif · ${gtaBuffTimer})`}
+                      {effectiveDiscountPct > 0 && (
+                        <div className={cn(
+                          "rounded-xl p-3.5 flex items-center justify-between gap-3 text-xs flex-wrap",
+                          isKonco ? "bg-[#17577c] text-white" : "bg-[#3B146B] text-white"
+                        )}>
+                          <span className={cn("font-bold", isKonco ? "text-[#dff2fc]" : "text-[#FFB458]")}>
+                            {isKonco
+                              ? 'Diskon Konco Aktif · Total Limit (50% OFF · Wajib Supabase)'
+                              : gtbLimit30Active
+                                ? `GTB Limit 30% Aktif · Total Limit (${effectiveDiscountPct}% OFF)`
+                                : `Total Limit dari ${effectiveDiscountPct}% OFF (Kapasitas Efektif · ${gtaBuffTimer})`}
                           </span>
                           <span className="font-mono font-extrabold text-white">
-                            {activeDiscountPct === 30 ? '142.8% (Hemat 30%)' : '125% (Hemat 20%)'}
+                            {effectiveDiscountPct === 50 ? '200% (Hemat 50%)' : effectiveDiscountPct === 30 ? '142.8% (Hemat 30%)' : '125% (Hemat 20%)'}
                           </span>
                         </div>
                       )}
@@ -2101,24 +2202,32 @@ export function SettingsModal({
                       "p-6 rounded-2xl border transition-all shadow-sm space-y-4",
                       isBlueRilis 
                         ? "bg-white/[0.04] backdrop-blur-md border-blue-500/20 text-slate-100" 
-                        : "bg-white border-slate-200"
+                        : isKonco
+                          ? "bg-[#eefaff] border-[#73b4da] text-[#0f3247]"
+                          : "bg-white border-slate-200"
                     )}>
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex items-start gap-3.5">
                           <div className={cn(
                             "p-2.5 rounded-xl border flex-shrink-0 mt-0.5",
-                            isDevMode 
-                              ? (isBlueRilis ? "bg-emerald-500/20 border-emerald-400/40 text-emerald-300" : "bg-emerald-100 border-emerald-200 text-emerald-700")
-                              : (isBlueRilis ? "bg-purple-500/20 border-purple-400/40 text-purple-300" : "bg-purple-50 border-purple-100 text-purple-600")
+                            isKonco
+                              ? "bg-[#d8effb] border-[#73b4da] text-[#17577c]"
+                              : isDevMode 
+                                ? (isBlueRilis ? "bg-emerald-500/20 border-emerald-400/40 text-emerald-300" : "bg-emerald-100 border-emerald-200 text-emerald-700")
+                                : (isBlueRilis ? "bg-purple-500/20 border-purple-400/40 text-purple-300" : "bg-purple-50 border-purple-100 text-purple-600")
                           )}>
                             <Key size={22} />
                           </div>
                           <div>
-                            <div className="flex items-center gap-2">
-                              <h4 className={cn("font-bold text-base", isBlueRilis ? "text-white" : "text-slate-900")}>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <h4 className={cn("font-bold text-base", isBlueRilis ? "text-white" : isKonco ? "text-[#0f3247]" : "text-slate-900")}>
                                 {lang === 'id' ? 'Invite Code Redeem' : 'Invite Code Redeem'}
                               </h4>
-                              {isDevMode ? (
+                              {isKonco ? (
+                                <span className="text-[10px] font-bold uppercase bg-[#d8effb] text-[#17577c] border border-[#73b4da] px-2.5 py-0.5 rounded-full font-mono">
+                                  Nonaktif (Konco)
+                                </span>
+                              ) : isDevMode ? (
                                 <span className="text-[10px] font-bold uppercase bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700 px-2.5 py-0.5 rounded-full font-mono flex items-center gap-1 shadow-2xs">
                                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
                                   Aktif
@@ -2129,16 +2238,20 @@ export function SettingsModal({
                                 </span>
                               )}
                             </div>
-                            <p className={cn("text-xs mt-1 leading-relaxed", isBlueRilis ? "text-slate-300" : "text-slate-600")}>
-                              {lang === 'id'
-                                ? 'Tukarkan invite code 1x pakai untuk mengaktifkan mode No Limit di browser ini (semua chat AI melewati pengecekan kuota database Supabase).'
-                                : 'Redeem a 1-time invite code to activate No Limit development mode on this browser (bypasses Supabase quota limit checks).'}
+                            <p className={cn("text-xs mt-1 leading-relaxed", isBlueRilis ? "text-slate-300" : isKonco ? "text-[#285a78]" : "text-slate-600")}>
+                              {isKonco
+                                ? (lang === 'id'
+                                    ? 'Tautan Mode Development dihapus khusus untuk akun Konco. Pemotongan kuota wajib melewati Supabase dengan diskon 50% setiap jawaban.'
+                                    : 'Dev Mode is unlinked exclusively for Konco accounts. Quota usage is strictly tracked via Supabase with a 50% discount per answer.')
+                                : (lang === 'id'
+                                    ? 'Tukarkan invite code 1x pakai untuk mengaktifkan mode No Limit di browser ini (semua chat AI melewati pengecekan kuota database Supabase).'
+                                    : 'Redeem a 1-time invite code to activate No Limit development mode on this browser (bypasses Supabase quota limit checks).')}
                             </p>
                           </div>
                         </div>
                       </div>
 
-                      {isDevMode && (
+                      {!isKonco && isDevMode && (
                         <div className={cn(
                           "pt-3 border-t flex items-center justify-between flex-wrap gap-2",
                           isBlueRilis ? "border-emerald-500/20 text-emerald-300" : "border-emerald-200/60 text-emerald-800"
@@ -2161,7 +2274,7 @@ export function SettingsModal({
                         </div>
                       )}
 
-                      {/* Input Invite Code Form */}
+                      {!isKonco && (
                       <div className="space-y-3 pt-1">
                         <div>
                           <label className={cn("text-xs font-bold uppercase tracking-wider block mb-2", isBlueRilis ? "text-slate-300" : "text-slate-700")}>
@@ -2256,9 +2369,11 @@ export function SettingsModal({
                           )}
                         </button>
                       </div>
+                      )}
                     </div>
 
                     {/* CARD 2: STYLE REDEEM (STLEY REDEEM) */}
+                    {!isKonco && (
                     <div className={cn(
                       "p-6 rounded-2xl border transition-all shadow-sm space-y-4",
                       isBlueRilis 
@@ -2421,6 +2536,7 @@ export function SettingsModal({
                         </div>
                       </div>
                     </div>
+                    )}
                   </div>
                 )}
 
@@ -2432,9 +2548,13 @@ export function SettingsModal({
                         {lang === 'id' ? 'Pengaturan Style App' : 'Style App Settings'}
                       </h3>
                       <p className={cn("text-sm", isBlueRilis ? "text-slate-400" : "text-slate-500")}>
-                        {lang === 'id'
-                          ? 'Pilih gaya tampilan visual antarmuka aplikasi. Blue Rilis Style membutuhkan penukaran kode di Style Redeem.'
-                          : 'Choose your application visual interface appearance. Blue Rilis Style requires redeeming a code in Style Redeem.'}
+                        {isKonco
+                          ? (lang === 'id'
+                              ? 'Akun Konco dapat menggunakan style eksklusif winter 2026 bluefox (tanpa style redeem).'
+                              : 'Konco account has exclusive access to the winter 2026 bluefox style (no style redeem required).')
+                          : (lang === 'id'
+                              ? 'Pilih gaya tampilan visual antarmuka aplikasi. Blue Rilis Style membutuhkan penukaran kode di Style Redeem.'
+                              : 'Choose your application visual interface appearance. Blue Rilis Style requires redeeming a code in Style Redeem.')}
                       </p>
                     </div>
 
@@ -2502,7 +2622,8 @@ export function SettingsModal({
                         </button>
                       </div>
 
-                      {/* 2. BLUE RILIS STYLE (EKSKLUSIF) */}
+                      {/* 2. BLUE RILIS STYLE (EKSKLUSIF, DISEMBUNYIKAN UNTUK KONCO) */}
+                      {!isKonco && (
                       <div className={cn(
                         "p-5 rounded-2xl border transition-all flex flex-col justify-between space-y-4",
                         currentAppStyle === 'blue_rilis'
@@ -2588,9 +2709,10 @@ export function SettingsModal({
                           </div>
                         )}
                       </div>
+                      )}
 
-                      {/* 3. WINTER 2026 BLUEFOX (KHUSUS BADGE ADMIN, TANPA REDEEM KODE & TANPA ANIMASI) */}
-                      {isAdmin && (
+                      {/* 3. WINTER 2026 BLUEFOX (ADMIN & KONCO, TANPA REDEEM KODE & TANPA ANIMASI) */}
+                      {canUseWinter && (
                         <div className={cn(
                           "p-5 rounded-2xl border flex flex-col justify-between space-y-4",
                           currentAppStyle === 'winter_2026_bluefox'
@@ -2628,16 +2750,16 @@ export function SettingsModal({
                             <div>
                               <div className="flex items-center gap-2 flex-wrap">
                                 <h4 className={cn("font-bold text-base", isBlueRilis ? "text-white" : isWinter ? "text-[#0f3247]" : "text-slate-900")}>
-                                  3. winter 2026 bluefox
+                                  {isKonco ? '2. winter 2026 bluefox' : '3. winter 2026 bluefox'}
                                 </h4>
                                 <span className="text-[10px] font-bold bg-[#e0f2fd] text-[#17577c] border border-[#73b4da] px-2 py-0.5 rounded-full font-mono">
-                                  Admin Only
+                                  Admin &amp; Konco
                                 </span>
                               </div>
                               <p className={cn("text-xs mt-1.5 leading-relaxed", isBlueRilis ? "text-slate-300" : isWinter ? "text-[#285a78]" : "text-slate-600")}>
                                 {lang === 'id'
-                                  ? 'Seluruh antarmuka berubah menjadi musim dingin beku dengan embun es, garis retakan statis, dan warna biru salju tanpa animasi. Khusus badge Admin tanpa perlu kode redeem.'
-                                  : 'Transforms the entire UI into a cold, static frozen winter look with frost borders, subtle ice cracks, and snow-blue surfaces without animations. Exclusive to Admin badge without redeem code.'}
+                                  ? 'Seluruh antarmuka berubah menjadi musim dingin beku dengan embun es, garis retakan statis, dan warna biru salju tanpa animasi. Khusus badge Admin & Konco tanpa perlu kode redeem.'
+                                  : 'Transforms the entire UI into a cold, static frozen winter look with frost borders, subtle ice cracks, and snow-blue surfaces without animations. Exclusive to Admin & Konco badges without redeem code.'}
                               </p>
                             </div>
                           </div>

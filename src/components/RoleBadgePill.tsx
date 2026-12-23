@@ -1,4 +1,4 @@
-import { ShieldCheck, Shield, FlaskConical } from 'lucide-react';
+import { ShieldCheck, Shield, FlaskConical, Snowflake } from 'lucide-react';
 import { UserRoleBadge } from '../lib/accountManager';
 import { cn } from '../lib/utils';
 
@@ -39,6 +39,21 @@ export function RoleBadgePill({ role, size = 'xs', className }: RoleBadgePillPro
       >
         <FlaskConical size={isSm ? 14 : 10} className="text-cyan-500 shrink-0" />
         <span>Taster</span>
+      </span>
+    );
+  }
+
+  if (role === 'konco') {
+    return (
+      <span
+        className={cn(
+          'inline-flex items-center rounded-md bg-[#e0f2fd] text-[#17577c] border border-[#73b4da] font-extrabold uppercase tracking-wider shadow-2xs',
+          isSm ? 'gap-1.5 px-3 py-1 text-xs rounded-lg' : 'gap-1 px-1.5 py-0.5 text-[9px]',
+          className
+        )}
+      >
+        <Snowflake size={isSm ? 14 : 10} className="text-[#1672b8] shrink-0" />
+        <span>Konco</span>
       </span>
     );
   }

@@ -1,4 +1,4 @@
-import { supabase } from './supabase';
+import { supabase, isKoncoAccountEmail } from './supabase';
 
 export type AppStyle = 'normal' | 'blue_rilis' | 'winter_2026_bluefox';
 
@@ -55,7 +55,7 @@ export const APP_STYLES: StyleOption[] = [
     nameEn: 'winter 2026 bluefox',
     description: 'Tampilan musim dingin beku penuh embun es, permukaan kaca dingin, retakan es statis, dan palet biru salju tanpa animasi.',
     descriptionEn: 'Static frozen winter interface with frosted ice surfaces, crisp frost borders, subtle ice cracks, and cold snow-blue tones without animations.',
-    badge: 'Khusus Admin',
+    badge: 'Admin & Konco',
     isLockedDefault: false,
     previewColors: {
       bg: '#eefaff',
@@ -133,6 +133,16 @@ export function unlockAppStyle(styleId: string): void {
  * Panggil RPC Supabase: claim_stley_code
  */
 export async function redeemStleyCode(userCodeInput: string): Promise<{ success: boolean; message: string; stley_name?: string }> {
+  try {
+    const { data: authData } = await supabase.auth.getUser();
+    if (isKoncoAccountEmail(authData?.user?.email)) {
+      return {
+        success: false,
+        message: "Akun Konco khusus hanya dapat menggunakan style winter 2026 bluefox."
+      };
+    }
+  } catch {}
+
   if (!userCodeInput || !userCodeInput.trim()) {
     return { success: false, message: "Kode tidak boleh kosong." };
   }

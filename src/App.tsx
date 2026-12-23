@@ -41,6 +41,8 @@ import {
   getUserRoleBadge,
   isUserAdmin,
   isUserCoAdmin,
+  isUserKonco,
+  hasWinterStyleAccess,
   hasUnlimitedQuotaAccess
 } from './lib/accountManager';
 import { BLUEFOX_MOTION_SYSTEM_PROMPT, processUserInput, parseAiResponse, invokeMotionGenerator } from './lib/motion';
@@ -571,6 +573,11 @@ export default function App() {
 
   useEffect(() => {
     const syncDevMode = () => {
+      if (isUserKonco()) {
+        try { localStorage.removeItem('tmpa_dev_mode'); } catch {}
+        setIsDevMode(false);
+        return;
+      }
       setIsDevMode(localStorage.getItem('tmpa_dev_mode') === 'true');
     };
     const syncAppStyle = () => {
@@ -620,8 +627,9 @@ export default function App() {
     isVision?: boolean, 
     searchMode?: 'standard' | 'advanced' | 'map_standard' | 'map_advanced'
   ) => {
-    // Abaikan dan jangan rekam pemotongan kuota jika Mode Development atau Co-admin No Limit aktif
-    if (isDevMode || hasUnlimitedQuotaAccess(user) || (typeof window !== 'undefined' && localStorage.getItem('tmpa_dev_mode') === 'true')) {
+    const isKoncoUser = isUserKonco(user);
+    // Abaikan dan jangan rekam pemotongan kuota jika Mode Development atau Co-admin No Limit aktif (nonaktif untuk Konco)
+    if (!isKoncoUser && (isDevMode || hasUnlimitedQuotaAccess(user) || (typeof window !== 'undefined' && localStorage.getItem('tmpa_dev_mode') === 'true'))) {
       return;
     }
 
@@ -662,8 +670,8 @@ export default function App() {
       }
     }
     
-    const finalH = applyGtaBuffDiscount(h);
-    const finalW = applyGtaBuffDiscount(w);
+    const finalH = isKoncoUser ? Number((h * 0.5).toFixed(2)) : applyGtaBuffDiscount(h);
+    const finalW = isKoncoUser ? Number((w * 0.5).toFixed(2)) : applyGtaBuffDiscount(w);
 
     const newEvent = { h: finalH, w: finalW, ts: Date.now() };
     const now = Date.now();
@@ -698,6 +706,13 @@ export default function App() {
   };
 
   const handleResetLimits = async () => {
+    if (isUserKonco(user)) {
+      const msg = lang === 'id'
+        ? 'Reset dev dinonaktifkan untuk akun Konco. Kuota dikelola langsung melalui Supabase (diskon 50%).'
+        : 'Dev reset is disabled for Konco accounts. Quota is enforced directly via Supabase (50% discount).';
+      showToast(msg);
+      return;
+    }
     setUsageEvents([]);
     localStorage.setItem('ai_usage_events', '[]');
     setDbLimits({ used5h: 0, usedWeekly: 0 });
@@ -801,22 +816,38 @@ export default function App() {
   const roleBadge = getUserRoleBadge(user);
   const isAdminBadge = roleBadge === 'admin';
   const isCoAdmin = isUserCoAdmin(user);
-  const hasNoLimit = isDevMode || hasUnlimitedQuotaAccess(user);
+  const isKonco = isUserKonco(user);
+  const canUseWinter = hasWinterStyleAccess(user);
+  const hasNoLimit = isKonco ? false : (isDevMode || hasUnlimitedQuotaAccess(user));
   // Validasi limit: Sumber kebenaran utama adalah tabel public.user_limits di database Supabase.
   // Pengguna HANYA diblokir jika data tabel used_5h >= 100 ATAU used_weekly >= 100.
-  // Jika Mode Development atau Co-admin No Limit aktif, limit tidak pernah memblokir user.
+  // Jika Mode Development atau Co-admin No Limit aktif (bukan Konco), limit tidak pernah memblokir user.
   const isUsageLimitReached = hasNoLimit
     ? false
     : Boolean(dbLimits && (dbLimits.used5h >= 100 || dbLimits.usedWeekly >= 100));
   const [authChecking, setAuthChecking] = useState(true);
 
+  // Hapus tautan Dev Mode lokal otomatis untuk akun Konco
   useEffect(() => {
-    if (!authChecking && !isAdminBadge && appStyle === 'winter_2026_bluefox') {
+    if (!authChecking && isKonco) {
+      try {
+        localStorage.removeItem('tmpa_dev_mode');
+      } catch {}
+      setIsDevMode(false);
+    }
+  }, [authChecking, isKonco]);
+
+  useEffect(() => {
+    if (!authChecking && !canUseWinter && appStyle === 'winter_2026_bluefox') {
       saveAppStyle('normal');
       setAppStyle('normal');
       applyAppStyleToDocument('normal');
+    } else if (!authChecking && isKonco && appStyle === 'blue_rilis') {
+      saveAppStyle('winter_2026_bluefox');
+      setAppStyle('winter_2026_bluefox');
+      applyAppStyleToDocument('winter_2026_bluefox');
     }
-  }, [authChecking, isAdminBadge, appStyle]);
+  }, [authChecking, canUseWinter, isKonco, appStyle]);
   const [authError, setAuthError] = useState<string | null>(null);
   const [isSyncingSSO, setIsSyncingSSO] = useState(false);
   const [syncStatus, setSyncStatus] = useState('Mendeteksi parameter SSO...');
@@ -1198,11 +1229,12 @@ export default function App() {
   // Pemotongan dan validasi kuota setiap giliran Bluefox Live memakai aturan yang sama dengan chat AI biasa
   const handleConsumeLiveTurnLimit = useCallback(
     async (modelId: string): Promise<{ allowed: boolean; message?: string }> => {
+      const isKoncoUser = isUserKonco(user);
       const isDevModeLocal =
-        typeof window !== 'undefined' && localStorage.getItem('tmpa_dev_mode') === 'true';
-      const isCoAdminQuotaBypass = isUserCoAdmin(user) || hasUnlimitedQuotaAccess(user);
+        !isKoncoUser && typeof window !== 'undefined' && localStorage.getItem('tmpa_dev_mode') === 'true';
+      const isCoAdminQuotaBypass = !isKoncoUser && (isUserCoAdmin(user) || hasUnlimitedQuotaAccess(user));
 
-      if (isDevModeLocal || isDevMode || isCoAdminQuotaBypass) {
+      if (!isKoncoUser && (isDevModeLocal || isDevMode || isCoAdminQuotaBypass)) {
         return { allowed: true };
       }
 
@@ -1258,7 +1290,7 @@ export default function App() {
           });
         }
 
-        if (limitResult.isDevMode) {
+        if (limitResult.isDevMode && !isKoncoUser) {
           setIsDevMode(true);
         }
       } else if (usage.hourly >= 100 || usage.weekly >= 100) {
@@ -2809,6 +2841,8 @@ export default function App() {
               ? '[ADMINISTRATOR]'
               : roleBadge === 'co-admin'
               ? '[CO-ADMIN]'
+              : roleBadge === 'konco'
+              ? '[KONCO]'
               : roleBadge === 'taster'
               ? '[TASTER]'
               : '';
@@ -2853,46 +2887,73 @@ ${chatSessions.slice(0, 5).map((s, i) => `${i + 1}. **${s.title}** ${s.isPinned 
 **Daftar Sesi Terbaru:**
 ${chatSessions.slice(0, 5).map((s, i) => `${i + 1}. **${s.title}** ${s.isPinned ? '[DISEMATKAN]' : ''}\n   - Model: \`${s.model || 'Standard'}\` • Pesan: ${s.messages?.length || 0}\n   - Terakhir diubah: ${new Date(s.updatedAt).toLocaleString('id-ID')}`).join('\n\n') || '_Belum ada riwayat sesi lain._'}`;
         } else if (subCmd.startsWith('kuota') || subCmd.startsWith('quota')) {
+          const koncoDiscountNotice = isKonco ? (
+            lang === 'en'
+              ? `\n| **Konco Discount** | \`[50% OFF - SUPABASE]\` | Dev Mode unlinked; every answer uses 50% quota via Supabase |`
+              : `\n| **Diskon Konco** | \`[DISKON 50% - SUPABASE]\` | Dev Mode dihapus; setiap jawaban potong 50% lewat Supabase |`
+          ) : '';
           const devModeNotice = hasNoLimit ? (
             lang === 'en' 
               ? `\n| **No Limit Status** | \`${isCoAdmin && !isDevMode ? '[CO-ADMIN NO LIMIT]' : '[NO LIMIT - ACTIVE]'}\` | Unlimited AI queries active (no usage cap) |`
               : `\n| **Status No Limit** | \`${isCoAdmin && !isDevMode ? '[CO-ADMIN NO LIMIT]' : '[NO LIMIT - AKTIF]'}\` | Akses tanpa batas aktif tanpa pengurangan kuota |`
           ) : '';
+          const statusLabelEn = isKonco
+            ? '[DISKON 50% - SUPABASE]'
+            : hasNoLimit
+              ? (isCoAdmin && !isDevMode ? '[NO LIMIT - CO-ADMIN]' : '[NO LIMIT - DEV MODE]')
+              : '[NORMAL OPERATIONAL]';
+          const statusLabelId = isKonco
+            ? '[DISKON 50% - SUPABASE]'
+            : hasNoLimit
+              ? (isCoAdmin && !isDevMode ? '[NO LIMIT - CO-ADMIN]' : '[NO LIMIT - DEV MODE]')
+              : '[OPERASIONAL NORMAL]';
+          const tipEn = isKonco
+            ? '_Konco Account: Quota is strictly enforced via Supabase with a 50% discount per answer._'
+            : '_Developer Tip: Type `@bluefox reset` to reset all AI model usage limits to 0%._';
+          const tipId = isKonco
+            ? '_Akun Konco: Kuota wajib lewat Supabase dengan diskon 50% setiap jawaban._'
+            : '_Tip Pengujian: Ketik `@bluefox reset` untuk mereset seluruh batas penggunaan AI ke 0%._';
 
           systemReply = lang === 'en' ? `### Quota & Usage Monitor (Bluefox Controller)
 
 | Quota Parameter | Usage Status | Description |
 | :--- | :--- | :--- |
 | **Rolling Limit (5 Hours)** | \`${dbLimits?.used5h ?? 0}% used\` | Remaining: \`${Math.max(0, 100 - (dbLimits?.used5h ?? 0))}%\` |
-| **Weekly Limit** | \`${dbLimits?.usedWeekly ?? 0}% used\` | Remaining: \`${Math.max(0, 100 - (dbLimits?.usedWeekly ?? 0))}%\` |${devModeNotice}
-| **System Status** | \`${hasNoLimit ? (isCoAdmin && !isDevMode ? '[NO LIMIT - CO-ADMIN]' : '[NO LIMIT - DEV MODE]') : '[NORMAL OPERATIONAL]'}\` | ${hasNoLimit ? 'Unlimited AI queries enabled' : 'Auto quota reset window every 5 hours'} |
+| **Weekly Limit** | \`${dbLimits?.usedWeekly ?? 0}% used\` | Remaining: \`${Math.max(0, 100 - (dbLimits?.usedWeekly ?? 0))}%\` |${koncoDiscountNotice}${devModeNotice}
+| **System Status** | \`${statusLabelEn}\` | ${isKonco ? 'Supabase quota enforced (50% OFF)' : hasNoLimit ? 'Unlimited AI queries enabled' : 'Auto quota reset window every 5 hours'} |
 
-_Developer Tip: Type \`@bluefox reset\` to reset all AI model usage limits to 0%._`
+${tipEn}`
           : `### Indikator Batas Penggunaan (Quota Monitor)
 
 | Parameter Kuota | Status Penggunaan | Keterangan |
 | :--- | :--- | :--- |
 | **Rolling Limit (5 Jam)** | \`${dbLimits?.used5h ?? 0}% terpakai\` | Sisa: \`${Math.max(0, 100 - (dbLimits?.used5h ?? 0))}%\` |
-| **Batas Mingguan (Weekly)** | \`${dbLimits?.usedWeekly ?? 0}% terpakai\` | Sisa: \`${Math.max(0, 100 - (dbLimits?.usedWeekly ?? 0))}%\` |${devModeNotice}
-| **Status Sistem** | \`${hasNoLimit ? (isCoAdmin && !isDevMode ? '[NO LIMIT - CO-ADMIN]' : '[NO LIMIT - DEV MODE]') : '[OPERASIONAL NORMAL]'}\` | ${hasNoLimit ? 'Akses tanpa batas aktif' : 'Reset kuota otomatis tiap 5 jam'} |
+| **Batas Mingguan (Weekly)** | \`${dbLimits?.usedWeekly ?? 0}% terpakai\` | Sisa: \`${Math.max(0, 100 - (dbLimits?.usedWeekly ?? 0))}%\` |${koncoDiscountNotice}${devModeNotice}
+| **Status Sistem** | \`${statusLabelId}\` | ${isKonco ? 'Wajib Supabase (Diskon 50%)' : hasNoLimit ? 'Akses tanpa batas aktif' : 'Reset kuota otomatis tiap 5 jam'} |
 
-_Tip Pengujian: Ketik \`@bluefox reset\` untuk mereset seluruh batas penggunaan AI ke 0%._`;
+${tipId}`;
         } else if (subCmd.startsWith('reset')) {
-          await handleResetLimits();
-          systemReply = lang === 'en' ? `### Quota & Usage Limits Reset Successfully (Dev Mode)
+          if (isKonco) {
+            systemReply = lang === 'en'
+              ? `### Reset Disabled for Konco Account\n\nDev Mode is unlinked for Konco accounts. Quota is strictly enforced through Supabase with a **50% discount** per answer.`
+              : `### Reset Dinonaktifkan untuk Akun Konco\n\nTautan Dev Mode dihapus untuk akun Konco. Kuota wajib melalui Supabase dengan **diskon 50%** setiap jawaban.`;
+          } else {
+            await handleResetLimits();
+            systemReply = lang === 'en' ? `### Quota & Usage Limits Reset Successfully (Dev Mode)
 
 - **Rolling Limit (5 Hours):** \`0% used\` (Remaining 100%)
 - **Weekly Limit:** \`0% used\` (Remaining 100%)
 - **Database Table \`user_limits\`:** Synchronized back to 0%.
 
 All AI models have been re-enabled and are ready for queries.`
-          : `### Kuota & Batas Penggunaan Berhasil Direset (Dev Mode)
+            : `### Kuota & Batas Penggunaan Berhasil Direset (Dev Mode)
 
 - **Rolling Limit (5 Jam):** \`0% terpakai\` (Sisa 100%)
 - **Batas Mingguan (Weekly):** \`0% terpakai\` (Sisa 100%)
 - **Tabel \`user_limits\`:** Berhasil disinkronisasi ulang ke 0%.
 
 Semua model AI telah aktif kembali dan siap digunakan.`;
+          }
         } else if (subCmd.startsWith('personalization')) {
           const instructionText = userText.replace(/^@bluefox\s+personalization\s*/i, '').trim();
           if (instructionText) {
@@ -3266,11 +3327,12 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
       // =========================================================================
       // B. PENGECEKAN LIMIT KLIEN: CEK LANGSUNG KE TABEL public.user_limits DI SUPABASE
       // =========================================================================
-      // 1. Cek apakah mode dev atau Co-admin No Limit aktif
-      const isDevModeLocal = typeof window !== 'undefined' && localStorage.getItem('tmpa_dev_mode') === 'true';
-      const isCoAdminQuotaBypass = isUserCoAdmin(user) || hasUnlimitedQuotaAccess(user);
+      // 1. Cek apakah mode dev atau Co-admin No Limit aktif (dinonaktifkan khusus untuk akun Konco)
+      const isKoncoUser = isUserKonco(user);
+      const isDevModeLocal = !isKoncoUser && typeof window !== 'undefined' && localStorage.getItem('tmpa_dev_mode') === 'true';
+      const isCoAdminQuotaBypass = !isKoncoUser && (isUserCoAdmin(user) || hasUnlimitedQuotaAccess(user));
 
-      if (isDevModeLocal || isDevMode || isCoAdminQuotaBypass) {
+      if (!isKoncoUser && (isDevModeLocal || isDevMode || isCoAdminQuotaBypass)) {
         console.log('No Limit aktif (Dev Mode / Co-admin). Melewati pengecekan kuota.');
       } else {
         // 2. Ambil user UUID jika login
@@ -3317,7 +3379,7 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
             });
           }
 
-          if (limitResult.isDevMode) {
+          if (limitResult.isDevMode && !isKoncoUser) {
             setIsDevMode(true);
           }
         }

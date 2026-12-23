@@ -1,4 +1,4 @@
-import { supabase, supabaseKey, getValidUUID } from './supabase';
+import { supabase, supabaseKey, getValidUUID, isKoncoAccountEmail } from './supabase';
 
 export const BLUEFOX_IMAGE_EDGE_URL = 'https://jjlanjshpyklqayjzxyy.supabase.co/functions/v1/bluefox-image';
 
@@ -80,6 +80,23 @@ function getTodayKey(): string {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 }
 
+function isStoredUserKonco(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const rawProfile = localStorage.getItem('tmpa_user_profile');
+    if (rawProfile) {
+      const profile = JSON.parse(rawProfile);
+      if (isKoncoAccountEmail(profile?.email || profile?.user_metadata?.email)) return true;
+    }
+    const rawSelected = localStorage.getItem('tmpa_selected_account');
+    if (rawSelected) {
+      const sel = JSON.parse(rawSelected);
+      if (isKoncoAccountEmail(sel?.email || sel?.user_metadata?.email)) return true;
+    }
+  } catch {}
+  return false;
+}
+
 export interface ImageQuotaStatus {
   allowed: boolean;
   used: number;
@@ -93,8 +110,8 @@ export function checkImageGenQuota(isAdmin: boolean = false): ImageQuotaStatus {
     return { allowed: true, used: 0, remaining: FREE_LIMIT, isDev: false, isAdmin };
   }
 
-  // 1. Dev Mode: Unlimited
-  const isDev = localStorage.getItem('tmpa_dev_mode') === 'true';
+  // 1. Dev Mode: Unlimited (dinonaktifkan untuk akun Konco)
+  const isDev = !isStoredUserKonco() && localStorage.getItem('tmpa_dev_mode') === 'true';
   if (isDev) {
     return { allowed: true, used: 0, remaining: 9999, isDev: true, isAdmin };
   }
@@ -135,7 +152,7 @@ export function checkImageGenQuota(isAdmin: boolean = false): ImageQuotaStatus {
 
 export function consumeImageGenQuota(isAdmin: boolean = false): void {
   if (typeof window === 'undefined') return;
-  const isDev = localStorage.getItem('tmpa_dev_mode') === 'true';
+  const isDev = !isStoredUserKonco() && localStorage.getItem('tmpa_dev_mode') === 'true';
   if (isDev || isAdmin) return; // Tidak potong kuota jika dev atau admin
 
   try {

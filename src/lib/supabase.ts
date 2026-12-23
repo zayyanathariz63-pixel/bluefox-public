@@ -2,6 +2,36 @@ import { createClient } from '@supabase/supabase-js';
 import { SUPABASE_CONFIG } from './env';
 import { applyGtaBuffDiscount } from './gtaSeasonPass';
 
+export const KONCO_EMAILS = ['arjuna.aidan.aristo@gmail.com'];
+export const KONCO_QUOTA_DISCOUNT_PERCENT = 50;
+export const KONCO_QUOTA_MULTIPLIER = 0.5;
+
+export function isKoncoAccountEmail(email?: string | null): boolean {
+  if (!email || typeof email !== 'string') return false;
+  return KONCO_EMAILS.includes(email.toLowerCase().trim());
+}
+
+function getStoredUserEmailFallback(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const rawProfile = localStorage.getItem('tmpa_user_profile');
+    if (rawProfile) {
+      const profile = JSON.parse(rawProfile);
+      if (typeof profile?.email === 'string' && profile.email.trim()) {
+        return profile.email;
+      }
+    }
+    const rawSelected = localStorage.getItem('tmpa_selected_account');
+    if (rawSelected) {
+      const sel = JSON.parse(rawSelected);
+      if (typeof sel?.email === 'string' && sel.email.trim()) {
+        return sel.email;
+      }
+    }
+  } catch {}
+  return null;
+}
+
 export const supabaseUrl: string = SUPABASE_CONFIG.url;
 export const supabaseKey: string = SUPABASE_CONFIG.anonKey;
 
@@ -1038,16 +1068,27 @@ export async function getUserLimits(userId: string) {
       return null;
     }
 
+    let authEmail: string | null = null;
+    try {
+      const { data: authData } = await supabase.auth.getUser();
+      authEmail = authData?.user?.email || null;
+    } catch {}
+    const isKonco = isKoncoAccountEmail(authEmail) || isKoncoAccountEmail(getStoredUserEmailFallback());
+    if (isKonco) {
+      setLocalDevMode(false);
+    }
+
     const now = new Date();
 
     // Jika belum ada row di public.user_limits, buatkan row default baru (0% used)
     if (!data) {
+      const initialDevMode = isKonco ? false : isLocalDevMode();
       try {
         const reset5hAt = new Date(now.getTime() + 5 * 60 * 60 * 1000).toISOString();
         const resetWeeklyAt = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString();
         await supabase.from('user_limits').insert([{
           user_id: userId,
-          is_dev_mode: isLocalDevMode(),
+          is_dev_mode: initialDevMode,
           used_5h: 0.00,
           reset_5h_at: reset5hAt,
           used_weekly: 0.00,
@@ -1062,15 +1103,10 @@ export async function getUserLimits(userId: string) {
         used_weekly: 0,
         remaining_5h: 100,
         remaining_weekly: 100,
-        is_dev_mode: isLocalDevMode(),
+        is_dev_mode: initialDevMode,
         reset_5h_at: null,
         reset_weekly_at: null,
       };
-    }
-
-    // Jika is_dev_mode bernilai true di database, aktifkan dev mode lokal
-    if (data.is_dev_mode === true) {
-      setLocalDevMode(true);
     }
 
     let used5h = Number(data.used_5h || 0);
@@ -1078,6 +1114,15 @@ export async function getUserLimits(userId: string) {
 
     let needsUpdate = false;
     const updatePayload: Record<string, any> = {};
+
+    // Untuk akun Konco: hapus keterkaitan mode dev di tabel Supabase
+    if (isKonco && data.is_dev_mode === true) {
+      updatePayload.is_dev_mode = false;
+      needsUpdate = true;
+    } else if (!isKonco && data.is_dev_mode === true) {
+      // Jika is_dev_mode bernilai true di database (non-Konco), aktifkan dev mode lokal
+      setLocalDevMode(true);
+    }
 
     // Cek apakah window 5 jam sudah terlewati
     if (data.reset_5h_at && now > new Date(data.reset_5h_at)) {
@@ -1106,7 +1151,7 @@ export async function getUserLimits(userId: string) {
       used_weekly: usedWeekly,
       remaining_5h: Math.max(0, maxCapacity - used5h),
       remaining_weekly: Math.max(0, maxCapacity - usedWeekly),
-      is_dev_mode: Boolean(data.is_dev_mode),
+      is_dev_mode: isKonco ? false : Boolean(data.is_dev_mode),
       reset_5h_at: data.reset_5h_at,
       reset_weekly_at: data.reset_weekly_at,
     };
@@ -1121,11 +1166,15 @@ export async function getUserLimits(userId: string) {
  */
 export async function resetUserLimits(userId: string) {
   try {
-    if (!userId) {
-      try {
-        const { data: authData } = await supabase.auth.getUser();
-        if (authData?.user?.id) userId = authData.user.id;
-      } catch {}
+    let authEmail: string | null = null;
+    try {
+      const { data: authData } = await supabase.auth.getUser();
+      authEmail = authData?.user?.email || null;
+      if (!userId && authData?.user?.id) userId = authData.user.id;
+    } catch {}
+    if (isKoncoAccountEmail(authEmail) || isKoncoAccountEmail(getStoredUserEmailFallback())) {
+      setLocalDevMode(false);
+      return false;
     }
     if (!userId) return false;
 
@@ -1223,6 +1272,9 @@ export function getModelDisplayName(modelId?: string): string {
 export function isLocalDevMode(): boolean {
   if (typeof window === 'undefined') return false;
   try {
+    if (isKoncoAccountEmail(getStoredUserEmailFallback())) {
+      return false;
+    }
     return localStorage.getItem('tmpa_dev_mode') === 'true';
   } catch {
     return false;
@@ -1235,7 +1287,7 @@ export function isLocalDevMode(): boolean {
 export function setLocalDevMode(active: boolean): void {
   if (typeof window === 'undefined') return;
   try {
-    if (active) {
+    if (active && !isKoncoAccountEmail(getStoredUserEmailFallback())) {
       localStorage.setItem('tmpa_dev_mode', 'true');
     } else {
       localStorage.removeItem('tmpa_dev_mode');
@@ -1249,13 +1301,22 @@ export function setLocalDevMode(active: boolean): void {
  */
 export async function redeemInviteCode(userId: string, code: string): Promise<{ success: boolean; message?: string }> {
   try {
+    const { data: authData } = await supabase.auth.getUser();
+    const authUser = authData?.user;
     if (!userId) {
-      const { data: authData } = await supabase.auth.getUser();
-      userId = authData?.user?.id || '';
+      userId = authUser?.id || '';
     }
 
     if (!userId) {
       return { success: false, message: 'Silakan login terlebih dahulu!' };
+    }
+
+    if (isKoncoAccountEmail(authUser?.email) || isKoncoAccountEmail(getStoredUserEmailFallback())) {
+      setLocalDevMode(false);
+      return {
+        success: false,
+        message: 'Akun Konco tidak menggunakan Mode Development / No Limit. Kuota wajib melalui Supabase dengan diskon 50% setiap jawaban.'
+      };
     }
 
     const trimmedCode = (code || '').trim().toUpperCase();
@@ -1327,12 +1388,14 @@ export async function consumeAiLimit(
   used_weekly?: number;
 }> {
   try {
-    // 1. Ambil UUID user yang terautentikasi terlebih dahulu
+    // 1. Ambil UUID & email user yang terautentikasi terlebih dahulu
     let userUuid = userId;
-    if (!userUuid) {
+    let authEmail: string | null = null;
+    try {
       const { data: { user: authUser } } = await supabase.auth.getUser();
-      userUuid = authUser?.id;
-    }
+      if (!userUuid) userUuid = authUser?.id;
+      authEmail = authUser?.email || null;
+    } catch {}
 
     if (!userUuid) {
       return {
@@ -1342,8 +1405,14 @@ export async function consumeAiLimit(
       };
     }
 
-    // 2. Cek apakah Mode Development / No Limit aktif di perangkat lokal user
-    if (isLocalDevMode()) {
+    const isKonco = isKoncoAccountEmail(authEmail) || isKoncoAccountEmail(getStoredUserEmailFallback());
+    if (isKonco) {
+      // Pastikan flag Dev Mode lokal dihapus agar selalu lewat limit Supabase
+      setLocalDevMode(false);
+    }
+
+    // 2. Cek apakah Mode Development / No Limit aktif (KECUALI akun Konco — wajib lewat Supabase)
+    if (!isKonco && isLocalDevMode()) {
       console.log('Mode Development aktif (No Limit). Melewati pengecekan kuota.');
       return { success: true, isDevMode: true, message: 'Mode Development aktif (No Limit).' };
     }
@@ -1359,8 +1428,10 @@ export async function consumeAiLimit(
       console.warn("Info query tabel user_limits:", tableErr.message);
     }
 
-    // 4. Jika is_dev_mode aktif di tabel, sinkronkan ke local dan bebaskan batas kuota
-    if (row?.is_dev_mode === true) {
+    // 4. Jika is_dev_mode aktif di tabel:
+    //    - Non-Konco: sinkronkan ke local dan bebaskan batas kuota
+    //    - Konco: hapus keterkaitan dev mode dan tetap potong kuota Supabase (diskon 50%)
+    if (!isKonco && row?.is_dev_mode === true) {
       setLocalDevMode(true);
       return { success: true, isDevMode: true, message: 'Mode Development aktif (No Limit).' };
     }
@@ -1440,8 +1511,12 @@ export async function consumeAiLimit(
       }
     }
 
-    const discounted5h = applyGtaBuffDiscount(delta5h);
-    const discountedWeekly = applyGtaBuffDiscount(deltaWeekly);
+    const discounted5h = isKonco
+      ? Number((delta5h * KONCO_QUOTA_MULTIPLIER).toFixed(2))
+      : applyGtaBuffDiscount(delta5h);
+    const discountedWeekly = isKonco
+      ? Number((deltaWeekly * KONCO_QUOTA_MULTIPLIER).toFixed(2))
+      : applyGtaBuffDiscount(deltaWeekly);
 
     const next5h = Math.min(100, Number((current5h + discounted5h).toFixed(2)));
     const nextWeekly = Math.min(100, Number((currentWeekly + discountedWeekly).toFixed(2)));

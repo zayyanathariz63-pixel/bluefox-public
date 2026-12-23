@@ -4,7 +4,7 @@
  * Setiap akun yang berhasil dapat sesi Supabase dari tiket dibuatkan 1 ID unik bernama "tmpa_device_id"
  */
 
-import { supabase, supabaseKey } from './supabase';
+import { supabase, supabaseKey, KONCO_EMAILS } from './supabase';
 
 export interface SavedAccount {
   id: string;
@@ -19,7 +19,7 @@ export interface SavedAccount {
 
 const STORAGE_KEY = 'tmpa_saved_accounts';
 
-export type UserRoleBadge = 'admin' | 'taster' | 'co-admin';
+export type UserRoleBadge = 'admin' | 'taster' | 'co-admin' | 'konco';
 
 const ADMIN_EMAILS = ['zayyanathariz63@gmail.com'];
 const ADMIN_GITHUB_USERNAMES = ['zayyanathariz63-pixels', 'zayyanathariz63-pixel', 'zayyanathariz63'];
@@ -125,7 +125,7 @@ function resolveUserSource(
 }
 
 /**
- * Mengembalikan badge role akun aktif: 'admin' | 'taster' | 'co-admin' | null
+ * Mengembalikan badge role akun aktif: 'admin' | 'taster' | 'co-admin' | 'konco' | null
  */
 export function getUserRoleBadge(
   emailOrUser?: string | { email?: string; user_metadata?: any; name?: string; identities?: any[] } | null
@@ -140,6 +140,9 @@ export function getUserRoleBadge(
   }
   if (matchesAccountList(tokens, CO_ADMIN_EMAILS, CO_ADMIN_GITHUB_USERNAMES)) {
     return 'co-admin';
+  }
+  if (matchesAccountList(tokens, KONCO_EMAILS, [])) {
+    return 'konco';
   }
   if (matchesAccountList(tokens, TASTER_EMAILS, TASTER_GITHUB_USERNAMES)) {
     return 'taster';
@@ -169,14 +172,30 @@ export function isUserCoAdmin(
   return getUserRoleBadge(emailOrUser) === 'co-admin';
 }
 
+export function isUserKonco(
+  emailOrUser?: string | { email?: string; user_metadata?: any; name?: string; identities?: any[] } | null
+): boolean {
+  return getUserRoleBadge(emailOrUser) === 'konco';
+}
+
 /**
- * Akses Session Pass GTB: berlaku untuk Admin dan Co-admin.
+ * Akses style app winter 2026 bluefox: Admin dan Konco.
+ */
+export function hasWinterStyleAccess(
+  emailOrUser?: string | { email?: string; user_metadata?: any; name?: string; identities?: any[] } | null
+): boolean {
+  const role = getUserRoleBadge(emailOrUser);
+  return role === 'admin' || role === 'konco';
+}
+
+/**
+ * Akses Session Pass GTB: berlaku untuk Admin, Co-admin, dan Konco.
  */
 export function hasSessionPassAccess(
   emailOrUser?: string | { email?: string; user_metadata?: any; name?: string; identities?: any[] } | null
 ): boolean {
   const role = getUserRoleBadge(emailOrUser);
-  return role === 'admin' || role === 'co-admin';
+  return role === 'admin' || role === 'co-admin' || role === 'konco';
 }
 
 /**
