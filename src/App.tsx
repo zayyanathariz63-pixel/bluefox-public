@@ -31,6 +31,7 @@ import { BluefoxLiveChatRoom } from './components/BluefoxLiveChatRoom';
 import { AccountIceAnimation, AccountIceAnimationHandle } from './components/AccountIceAnimation';
 import { WinterHomeScene } from './components/WinterHomeScene';
 import { WinterOverlaySnow } from './components/WinterOverlaySnow';
+import { FrostPassModal } from './components/FrostPassModal';
 import { 
   SavedAccount, 
   recordCurrentSession, 
@@ -43,6 +44,7 @@ import {
   isUserCoAdmin,
   isUserKonco,
   hasWinterStyleAccess,
+  hasSessionPassAccess,
   hasUnlimitedQuotaAccess
 } from './lib/accountManager';
 import { BLUEFOX_MOTION_SYSTEM_PROMPT, processUserInput, parseAiResponse, invokeMotionGenerator } from './lib/motion';
@@ -195,6 +197,14 @@ function parseLiveChatRoute(pathname: string): { mode: 'invite' | 'room'; roomId
       return { mode: 'room', roomId: roomMatch[1] };
     }
   }
+  return null;
+}
+
+function parseFrostPassRoute(pathname: string): 'pass' | 'mini-game' | null {
+  if (!pathname) return null;
+  const clean = pathname.replace(/\/+$/, '').toLowerCase();
+  if (clean === '/frost-pass/mini-game') return 'mini-game';
+  if (clean === '/frost-pass') return 'pass';
   return null;
 }
 
@@ -761,7 +771,8 @@ export default function App() {
         window.location.hash.includes('access_token=') ||
         window.location.pathname.startsWith('/integrations') ||
         window.location.pathname.startsWith('/invite/live-chat/') ||
-        window.location.pathname.startsWith('/live-chat/');
+        window.location.pathname.startsWith('/live-chat/') ||
+        parseFrostPassRoute(window.location.pathname) !== null;
       if (hasExistingSession || isSpecialRoute) return false;
     }
     return true;
@@ -788,7 +799,14 @@ export default function App() {
     error: null,
   });
 
-  const [appState, setAppState] = useState<'landing' | 'login' | 'chat' | 'verify' | 'integrations' | 'live-chat-invite' | 'live-chat-room'>(() => {
+  const [frostPassView, setFrostPassView] = useState<'pass' | 'mini-game'>(() => {
+    if (typeof window !== 'undefined') {
+      return parseFrostPassRoute(window.location.pathname) || 'pass';
+    }
+    return 'pass';
+  });
+
+  const [appState, setAppState] = useState<'landing' | 'login' | 'chat' | 'verify' | 'integrations' | 'live-chat-invite' | 'live-chat-room' | 'frost-pass'>(() => {
     if (typeof window !== 'undefined') {
       const currentPath = window.location.pathname;
       if (currentPath.startsWith('/verify')) return 'verify';
@@ -796,6 +814,7 @@ export default function App() {
       const liveChatRoute = parseLiveChatRoute(currentPath);
       if (liveChatRoute?.mode === 'invite') return 'live-chat-invite';
       if (liveChatRoute?.mode === 'room') return 'live-chat-room';
+      if (parseFrostPassRoute(currentPath)) return 'landing';
       const isShareRoute = currentPath === '/share' || 
         currentPath.startsWith('/share') ||
         currentPath.startsWith('/share-') || 
@@ -1446,10 +1465,24 @@ export default function App() {
         if (pendingRedirect && pendingRedirect.startsWith('/')) {
           localStorage.removeItem(TMPA_POST_LOGIN_REDIRECT_KEY);
           const pendingLiveChat = parseLiveChatRoute(pendingRedirect);
+          const pendingFrostRoute = parseFrostPassRoute(pendingRedirect);
           if (pendingLiveChat) {
             window.history.replaceState({}, document.title, pendingRedirect);
             setLiveChatRoomId(pendingLiveChat.roomId);
             setAppState(pendingLiveChat.mode === 'invite' ? 'live-chat-invite' : 'live-chat-room');
+            resolvedRouteHandled = true;
+          } else if (pendingFrostRoute) {
+            if (hasSessionPassAccess(activeUser)) {
+              const targetUrl = pendingFrostRoute === 'mini-game' ? '/frost-pass/mini-game' : '/frost-pass';
+              window.history.replaceState({}, document.title, targetUrl);
+              setFrostPassView(pendingFrostRoute);
+              setAppState('frost-pass');
+            } else {
+              window.history.replaceState({}, document.title, window.location.origin + '/');
+              setAppState('chat');
+              setShowActionToast('Frost Pass hanya tersedia untuk badge Admin, Co-admin, dan Konco.');
+              setTimeout(() => setShowActionToast(null), 3500);
+            }
             resolvedRouteHandled = true;
           }
         }
@@ -1457,10 +1490,24 @@ export default function App() {
 
       if (!resolvedRouteHandled) {
         const activeLiveChat = parseLiveChatRoute(window.location.pathname);
+        const activeFrostRoute = parseFrostPassRoute(window.location.pathname);
         if (activeLiveChat) {
           setLiveChatRoomId(activeLiveChat.roomId);
           setAppState(activeLiveChat.mode === 'invite' ? 'live-chat-invite' : 'live-chat-room');
+        } else if (activeFrostRoute) {
+          if (hasSessionPassAccess(activeUser)) {
+            setFrostPassView(activeFrostRoute);
+            setAppState('frost-pass');
+          } else {
+            window.history.replaceState({}, document.title, window.location.origin + '/');
+            setAppState('chat');
+            setShowActionToast('Frost Pass hanya tersedia untuk badge Admin, Co-admin, dan Konco.');
+            setTimeout(() => setShowActionToast(null), 3500);
+          }
         } else {
+          if (window.location.pathname.startsWith('/ticket')) {
+            window.history.replaceState({}, document.title, window.location.origin + '/');
+          }
           setAppState('chat');
         }
       }
@@ -1957,6 +2004,19 @@ export default function App() {
           setSessionLostModal({ isOpen: true, reason: 'login_required' });
           return;
         }
+        const currentFrostRoute = parseFrostPassRoute(window.location.pathname);
+        if (currentFrostRoute) {
+          try {
+            localStorage.setItem(
+              TMPA_POST_LOGIN_REDIRECT_KEY,
+              currentFrostRoute === 'mini-game' ? '/frost-pass/mini-game' : '/frost-pass'
+            );
+          } catch {}
+          setUser(null);
+          setAppState('landing');
+          setSessionLostModal({ isOpen: true, reason: 'login_required' });
+          return;
+        }
 
         setUser(null);
         setAppState('landing');
@@ -1974,6 +2034,19 @@ export default function App() {
           setUser(null);
           setLiveChatRoomId(currentLiveChatRoute.roomId);
           setAppState('live-chat-invite');
+          return;
+        }
+        const currentFrostRouteCatch = parseFrostPassRoute(window.location.pathname);
+        if (currentFrostRouteCatch) {
+          try {
+            localStorage.setItem(
+              TMPA_POST_LOGIN_REDIRECT_KEY,
+              currentFrostRouteCatch === 'mini-game' ? '/frost-pass/mini-game' : '/frost-pass'
+            );
+          } catch {}
+          setUser(null);
+          setAppState('landing');
+          setSessionLostModal({ isOpen: true, reason: 'login_required' });
           return;
         }
         const hasLocalSessions = localStorage.getItem('tmpa_chat_sessions');
@@ -2001,7 +2074,19 @@ export default function App() {
         setUser(session.user);
         setSessionLostModal({ isOpen: false, reason: 'session_lost' });
         const path = window.location.pathname;
-        if (
+        if (path.startsWith('/ticket')) {
+          window.history.replaceState({}, document.title, window.location.origin + '/');
+        }
+        const frostRoute = parseFrostPassRoute(path);
+        if (frostRoute) {
+          if (hasSessionPassAccess(session.user)) {
+            setFrostPassView(frostRoute);
+            setAppState('frost-pass');
+          } else {
+            window.history.replaceState({}, document.title, window.location.origin + '/');
+            setAppState('chat');
+          }
+        } else if (
           !path.startsWith('/verify') &&
           !path.startsWith('/integrations') &&
           !path.startsWith('/invite/live-chat/') &&
@@ -4734,6 +4819,36 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
     return () => window.removeEventListener('popstate', onPopState);
   }, [appState, user]);
 
+  useEffect(() => {
+    const onFrostPopState = () => {
+      const route = parseFrostPassRoute(window.location.pathname);
+      if (!route) {
+        setAppState((prev) => (prev === 'frost-pass' ? (user ? 'chat' : 'landing') : prev));
+        return;
+      }
+      if (!user) {
+        try {
+          localStorage.setItem(
+            TMPA_POST_LOGIN_REDIRECT_KEY,
+            route === 'mini-game' ? '/frost-pass/mini-game' : '/frost-pass'
+          );
+        } catch {}
+        setAppState('landing');
+        setSessionLostModal({ isOpen: true, reason: 'login_required' });
+        return;
+      }
+      if (hasSessionPassAccess(user)) {
+        setFrostPassView(route);
+        setAppState('frost-pass');
+      } else {
+        window.history.replaceState({}, document.title, window.location.origin + '/');
+        setAppState('chat');
+      }
+    };
+    window.addEventListener('popstate', onFrostPopState);
+    return () => window.removeEventListener('popstate', onFrostPopState);
+  }, [user]);
+
   const handleScroll = (e: React.UIEvent<HTMLElement>) => {
     const target = e.target as HTMLElement;
     const distanceToBottom = target.scrollHeight - target.scrollTop - target.clientHeight;
@@ -4816,6 +4931,34 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
 
       {!showSplash && !authChecking && !authError && appState === 'integrations' && (
         <IntegrationsPage onBack={() => setAppState(user ? 'chat' : 'landing')} user={user} />
+      )}
+
+      {!showSplash && !authChecking && !authError && appState === 'frost-pass' && user && hasSessionPassAccess(user) && (
+        <FrostPassModal
+          isOpen={true}
+          isAdmin={isAdminBadge}
+          canAccess={hasSessionPassAccess(user)}
+          initialView={frostPassView}
+          onViewChange={(view) => {
+            setFrostPassView(view);
+            if (typeof window !== 'undefined') {
+              const target = view === 'mini-game' ? '/frost-pass/mini-game' : '/frost-pass';
+              if (window.location.pathname !== target) {
+                window.history.pushState({}, '', target);
+              }
+            }
+          }}
+          onClose={() => {
+            if (typeof window !== 'undefined') {
+              window.history.pushState({}, '', '/');
+            }
+            setAppState('chat');
+          }}
+          onNotify={(msg) => {
+            setShowActionToast(msg);
+            setTimeout(() => setShowActionToast(null), 3000);
+          }}
+        />
       )}
 
       {!showSplash && !authChecking && !authError && appState === 'live-chat-invite' && liveChatRoomId && (

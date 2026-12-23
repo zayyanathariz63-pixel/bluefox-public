@@ -33,6 +33,8 @@ interface FrostPassModalProps {
   onClose: () => void;
   isAdmin: boolean;
   canAccess?: boolean;
+  initialView?: 'pass' | 'mini-game';
+  onViewChange?: (view: 'pass' | 'mini-game') => void;
   onNotify?: (message: string) => void;
 }
 
@@ -41,11 +43,13 @@ export function FrostPassModal({
   onClose,
   isAdmin,
   canAccess,
+  initialView = 'pass',
+  onViewChange,
   onNotify,
 }: FrostPassModalProps) {
   const hasPassAccess = canAccess ?? isAdmin;
   const [frostState, setFrostState] = useState<FrostPassState>(() => getFrostPassState());
-  const [isMiniGameOpen, setIsMiniGameOpen] = useState(false);
+  const [isMiniGameOpen, setIsMiniGameOpen] = useState(() => isOpen && initialView === 'mini-game');
   const [isResetConfirmOpen, setIsResetConfirmOpen] = useState(false);
   const [inlineNotice, setInlineNotice] = useState<string | null>(null);
   const [activeStyle, setActiveStyle] = useState<AppStyle>(() => getAppStyle());
@@ -71,8 +75,10 @@ export function FrostPassModal({
     if (!isOpen) {
       setIsMiniGameOpen(false);
       setIsResetConfirmOpen(false);
+    } else {
+      setIsMiniGameOpen(initialView === 'mini-game');
     }
-  }, [isOpen]);
+  }, [isOpen, initialView]);
 
   if (!hasPassAccess || !isOpen) return null;
 
@@ -142,7 +148,7 @@ export function FrostPassModal({
             <button
               type="button"
               onClick={onClose}
-              aria-label="Kembali ke Settings"
+              aria-label="Kembali"
               className="frost-icon-btn w-[38px] h-[38px] rounded-[13px] grid place-items-center cursor-pointer shrink-0 transition-transform duration-100 focus-visible:outline-2 focus-visible:outline-[#105c92]"
             >
               <ArrowLeft size={18} strokeWidth={2.2} />
@@ -157,7 +163,10 @@ export function FrostPassModal({
 
             <button
               type="button"
-              onClick={() => setIsMiniGameOpen(true)}
+              onClick={() => {
+                setIsMiniGameOpen(true);
+                onViewChange?.('mini-game');
+              }}
               className="frost-cta-btn h-[38px] px-3.5 rounded-[13px] text-xs sm:text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-transform duration-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#105c92]"
             >
               <Gamepad2 size={16} strokeWidth={2.2} />
@@ -384,7 +393,10 @@ export function FrostPassModal({
       {/* Full-screen Mini Game Hub */}
       <FrostMiniGameHub
         isOpen={isMiniGameOpen}
-        onClose={() => setIsMiniGameOpen(false)}
+        onClose={() => {
+          setIsMiniGameOpen(false);
+          onViewChange?.('pass');
+        }}
         frostState={frostState}
         isAdmin={isAdmin}
         onStateChange={(next) => setFrostState(next)}
