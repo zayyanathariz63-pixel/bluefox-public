@@ -386,6 +386,7 @@ export function FrostPassModal({
         isOpen={isMiniGameOpen}
         onClose={() => setIsMiniGameOpen(false)}
         frostState={frostState}
+        isAdmin={isAdmin}
         onStateChange={(next) => setFrostState(next)}
         onNotify={triggerNotice}
       />
@@ -420,7 +421,7 @@ export function FrostPassModal({
                 </button>
               </div>
               <p className="text-sm text-[#2d5b7e] mt-2 leading-relaxed">
-                Semua XP dan rekor mini game Frost Pass akan dikembalikan ke Level 1 (0 XP).
+                Semua XP, rekor, dan jeda waktu mini game Frost Pass akan dikembalikan ke Level 1 (0 XP).
               </p>
               <div className="mt-5 flex items-center gap-2.5">
                 <button

@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect } from 'react';
-import { ArrowLeft, Clock, Play } from 'lucide-react';
+import { ArrowLeft, Clock, FastForward, Play } from 'lucide-react';
 import {
   formatFrostCooldown,
   formatFrostXp,
@@ -10,6 +10,8 @@ import {
   getFrostLevelProgress,
   playFrostSound,
   recordFrostMiniGameResult,
+  skipAllFrostGameCooldowns,
+  skipFrostGameCooldown,
   startFrostMiniGame,
 } from '../../lib/frostPass';
 import { unlockAppStyle } from '../../lib/styleManager';
@@ -111,6 +113,7 @@ interface FrostMiniGameHubProps {
   isOpen: boolean;
   onClose: () => void;
   frostState: FrostPassState;
+  isAdmin: boolean;
   onStateChange: (next: FrostPassState) => void;
   onNotify?: (message: string) => void;
 }
@@ -119,6 +122,7 @@ export function FrostMiniGameHub({
   isOpen,
   onClose,
   frostState,
+  isAdmin,
   onStateChange,
   onNotify,
 }: FrostMiniGameHubProps) {
@@ -148,6 +152,25 @@ export function FrostMiniGameHub({
     },
     [frostState, onNotify, onStateChange]
   );
+
+  const handleSkipTimer = useCallback(
+    (gameId: FrostMiniGameId, title: string) => {
+      if (!isAdmin) return;
+      const next = skipFrostGameCooldown(gameId);
+      onStateChange(next);
+      setNow(Date.now());
+      onNotify?.(`Timer ${title} berhasil di-skip.`);
+    },
+    [isAdmin, onNotify, onStateChange]
+  );
+
+  const handleSkipAllTimers = useCallback(() => {
+    if (!isAdmin) return;
+    const next = skipAllFrostGameCooldowns();
+    onStateChange(next);
+    setNow(Date.now());
+    onNotify?.('Semua timer mini game berhasil di-skip.');
+  }, [isAdmin, onNotify, onStateChange]);
 
   const handleExitGame = useCallback(() => {
     exitLandscapeFullscreen();
@@ -186,6 +209,9 @@ export function FrostMiniGameHub({
 
   const progress = getFrostLevelProgress(frostState.totalXp);
   const ActiveGameComponent = activeGameId ? getMiniGameComponent(activeGameId) : null;
+  const hasAnyCooldown = MINI_GAMES.some(
+    (game) => getFrostGameCooldownRemaining(game.id, frostState, now) > 0
+  );
 
   return (
     <>
@@ -239,12 +265,27 @@ export function FrostMiniGameHub({
 
           {/* Main 4-card grid */}
           <main className="relative z-10 flex-1 px-5 sm:px-8 pt-6 pb-16">
-            <h2 className="frost-heading text-[26px] sm:text-[32px] font-bold leading-tight tracking-tight text-balance">
-              Pilih permainan musim dingin
-            </h2>
-            <p className="text-[15px] sm:text-[17px] leading-snug text-[#2d5b7e] mt-2 mb-8">
-              Mainkan mini game untuk mengumpulkan XP dan buka style winter 2026 bluefox di Level 10.
-            </p>
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-8">
+              <div>
+                <h2 className="frost-heading text-[26px] sm:text-[32px] font-bold leading-tight tracking-tight text-balance">
+                  Pilih permainan musim dingin
+                </h2>
+                <p className="text-[15px] sm:text-[17px] leading-snug text-[#2d5b7e] mt-2">
+                  Mainkan mini game untuk mengumpulkan XP dan buka style winter 2026 bluefox di Level 10.
+                </p>
+              </div>
+
+              {isAdmin && hasAnyCooldown && (
+                <button
+                  type="button"
+                  onClick={handleSkipAllTimers}
+                  className="frost-icon-btn h-10 px-4 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-transform duration-100 focus-visible:outline-2 focus-visible:outline-[#105c92]"
+                >
+                  <FastForward size={14} strokeWidth={2.3} />
+                  <span>Skip semua timer</span>
+                </button>
+              )}
+            </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 sm:gap-5">
               {MINI_GAMES.map((game) => {
@@ -304,6 +345,17 @@ export function FrostMiniGameHub({
                           </>
                         )}
                       </button>
+
+                      {isAdmin && isCoolingDown && (
+                        <button
+                          type="button"
+                          onClick={() => handleSkipTimer(game.id, game.title)}
+                          className="mt-2 w-full h-[38px] rounded-[14px] text-xs font-semibold text-[#105c92] bg-[#f4faff] hover:bg-[#e8f4fd] border border-[#b7dcf4] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-transform duration-100 focus-visible:outline-2 focus-visible:outline-[#105c92]"
+                        >
+                          <FastForward size={13} strokeWidth={2.3} />
+                          <span>Skip timer</span>
+                        </button>
+                      )}
                     </div>
                   </article>
                 );

@@ -180,13 +180,13 @@ export function isUserKonco(
 }
 
 /**
- * Akses style app winter 2026 bluefox: Admin, Konco, atau pengguna yang menyelesaikan Frost Pass Level 10.
+ * Akses style app winter 2026 bluefox: Admin, Konco, atau Co-admin yang menyelesaikan Frost Pass Level 10.
  */
 export function hasWinterStyleAccess(
   emailOrUser?: string | { email?: string; user_metadata?: any; name?: string; identities?: any[] } | null
 ): boolean {
   const role = getUserRoleBadge(emailOrUser);
-  return role === 'admin' || role === 'konco' || isFrostLevel10Unlocked();
+  return role === 'admin' || role === 'konco' || (role === 'co-admin' && isFrostLevel10Unlocked());
 }
 
 /**

@@ -206,6 +206,29 @@ export function startFrostMiniGame(gameId: FrostMiniGameId): FrostPassState {
   return saveFrostPassState(next);
 }
 
+export function skipFrostGameCooldown(gameId: FrostMiniGameId): FrostPassState {
+  const current = getFrostPassState();
+  const next: FrostPassState = {
+    ...current,
+    lastPlayedAt: {
+      ...current.lastPlayedAt,
+      [gameId]: 0,
+    },
+    lastUpdatedAt: Date.now(),
+  };
+  return saveFrostPassState(next);
+}
+
+export function skipAllFrostGameCooldowns(): FrostPassState {
+  const current = getFrostPassState();
+  const next: FrostPassState = {
+    ...current,
+    lastPlayedAt: { ...DEFAULT_LAST_PLAYED },
+    lastUpdatedAt: Date.now(),
+  };
+  return saveFrostPassState(next);
+}
+
 export function isFrostLevel10Unlocked(totalXpInput?: number): boolean {
   const totalXp = Math.max(
     0,
