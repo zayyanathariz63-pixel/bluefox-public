@@ -478,7 +478,8 @@ export function ChatMessage({
                     : "bg-blue-600 text-white rounded-2xl rounded-tr-xs shadow-xs text-[15px]"
                 )}>
                   <div className={cn(
-                    "markdown-body text-white leading-relaxed break-words overflow-hidden",
+                    "markdown-body leading-relaxed break-words overflow-hidden",
+                    isWinter ? "text-[#0b2545]" : "text-white",
                     isLongUserMessage && !isUserExpanded && "max-h-48 sm:max-h-64 relative overflow-hidden"
                   )}>
                     <ReactMarkdown 
@@ -487,7 +488,9 @@ export function ChatMessage({
                         pre: ({ node, ...props }) => (
                           <pre className={cn(
                             "max-w-full overflow-x-auto p-2.5 rounded-xl border text-xs font-mono my-2 whitespace-pre-wrap break-all sm:break-normal",
-                            isWinter ? "bg-[#0a3656]/75 border-[#bfe6ff]/30" : "bg-blue-700/60 border-blue-400/30"
+                            isWinter
+                              ? "bg-[#e3f2fd] border-[#9fd2f7] text-[#0b2545]"
+                              : "bg-blue-700/60 border-blue-400/30"
                           )} {...props} />
                         ),
                         code: ({ node, inline, className, children, ...props }: any) => {
@@ -495,7 +498,7 @@ export function ChatMessage({
                             return (
                               <code className={cn(
                                 "px-1 py-0.5 rounded text-[0.9em] font-mono break-all",
-                                isWinter ? "bg-[#0a3656]/65" : "bg-blue-700/50"
+                                isWinter ? "bg-[#d5ecfc] text-[#0b2545]" : "bg-blue-700/50"
                               )} {...props}>{children}</code>
                             );
                           }
@@ -511,12 +514,17 @@ export function ChatMessage({
                   {isLongUserMessage && (
                     <div className={cn(
                       "pt-2 flex justify-center border-t mt-2",
-                      isWinter ? "border-[#bfe6ff]/30" : "border-blue-500/30"
+                      isWinter ? "border-[#9fd2f7]/60" : "border-blue-500/30"
                     )}>
                       <button
                         type="button"
                         onClick={() => setIsUserExpanded(prev => !prev)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/20 hover:bg-white/30 text-white text-xs font-medium transition-all active:scale-95 cursor-pointer shadow-xs"
+                        className={cn(
+                          "inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium transition-all active:scale-95 cursor-pointer shadow-xs",
+                          isWinter
+                            ? "bg-white/80 hover:bg-white text-[#0b2545] border border-[#9fd2f7]"
+                            : "bg-white/20 hover:bg-white/30 text-white"
+                        )}
                       >
                         <span>{isUserExpanded ? (isId ? 'Sembunyikan' : 'Show less') : (isId ? 'Lihat selengkapnya' : 'Show more')}</span>
                         {isUserExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}

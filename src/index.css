@@ -1016,11 +1016,20 @@ html[data-app-style="winter_2026_bluefox"] .winter-static-only {
 }
 
 .winter-msg-user {
-  background: #0f4c75 !important;
-  color: #ffffff !important;
-  border: 1.5px solid #bfe6ff !important;
+  background: linear-gradient(135deg, #f7fcff, #cfe9ff) !important;
+  color: #0b2545 !important;
+  border: 1.5px solid #ffffff !important;
   border-bottom-right-radius: 4px !important;
-  box-shadow: 0 4px 14px rgba(15, 76, 117, 0.28) !important;
+  box-shadow: 0 4px 14px rgba(30, 74, 117, 0.25), inset 0 0 12px #bfe4ff !important;
+}
+
+.winter-msg-user .markdown-body,
+.winter-msg-user .markdown-body :is(p, li, h1, h2, h3, h4, h5, h6, strong, b, td, th, blockquote) {
+  color: #0b2545 !important;
+}
+
+.winter-msg-user .markdown-body a {
+  color: #1672b8 !important;
 }
 
 .winter-msg-ai {
