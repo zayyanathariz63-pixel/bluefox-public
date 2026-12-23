@@ -23,6 +23,7 @@ import { SCRIPT_PAKAI_AI_URL } from '../lib/scriptGate';
 interface ChatMessageProps {
   message: Message;
   isAdminBadge?: boolean;
+  isWinter?: boolean;
   onEdit?: (id: string, newText: string) => void;
   onRetry?: (id: string) => void;
   onStop?: () => void;
@@ -138,6 +139,7 @@ const CustomBlockquote = ({ children, ...props }: any) => {
 export function ChatMessage({ 
   message, 
   isAdminBadge = false,
+  isWinter = false,
   onEdit, 
   onRetry, 
   onStop, 
@@ -270,7 +272,8 @@ export function ChatMessage({
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.2 }}
       className={cn(
-        "py-3 sm:py-4 px-4 sm:px-8 w-full transition-colors flex",
+        "w-full transition-colors flex",
+        isWinter ? "relative z-[6] py-2 px-3 sm:px-6" : "py-3 sm:py-4 px-4 sm:px-8",
         // KEBUTUHAN 5: User di KANAN (justify-end), AI di KIRI (justify-start)
         isUser ? "justify-end" : "justify-start"
       )}
@@ -278,7 +281,11 @@ export function ChatMessage({
       <div className={cn(
         "flex flex-col relative",
         // User bubble max-w 85% di kanan; AI bubble max-w 95% di kiri
-        isUser ? "items-end max-w-[92%] sm:max-w-[80%]" : "items-start max-w-[95%] sm:max-w-[85%]"
+        isUser
+          ? isWinter
+            ? "items-end max-w-[88%] sm:max-w-[78%] ml-10 sm:ml-14"
+            : "items-end max-w-[92%] sm:max-w-[80%]"
+          : "items-start max-w-[95%] sm:max-w-[85%]"
       )}>
         {/* Lampiran Media User jika ada */}
         {mediaList.length > 0 && (
@@ -464,7 +471,12 @@ export function ChatMessage({
             ) : (
               <>
                 {/* Bubble Teks User: Responsif, Anti-geser & Show More pada Teks/Kode Panjang */}
-                <div className="bg-blue-600 text-white rounded-2xl rounded-tr-xs px-4 py-3 shadow-xs text-[15px] leading-relaxed break-words font-normal max-w-full min-w-0 overflow-hidden">
+                <div className={cn(
+                  "px-4 py-3 leading-relaxed break-words font-normal max-w-full min-w-0 overflow-hidden",
+                  isWinter
+                    ? "winter-msg winter-msg-user text-left"
+                    : "bg-blue-600 text-white rounded-2xl rounded-tr-xs shadow-xs text-[15px]"
+                )}>
                   <div className={cn(
                     "markdown-body text-white leading-relaxed break-words overflow-hidden",
                     isLongUserMessage && !isUserExpanded && "max-h-48 sm:max-h-64 relative overflow-hidden"
@@ -473,11 +485,19 @@ export function ChatMessage({
                       remarkPlugins={[remarkGfm, remarkBreaks]}
                       components={{
                         pre: ({ node, ...props }) => (
-                          <pre className="max-w-full overflow-x-auto p-2.5 rounded-xl bg-blue-700/60 border border-blue-400/30 text-xs font-mono my-2 whitespace-pre-wrap break-all sm:break-normal" {...props} />
+                          <pre className={cn(
+                            "max-w-full overflow-x-auto p-2.5 rounded-xl border text-xs font-mono my-2 whitespace-pre-wrap break-all sm:break-normal",
+                            isWinter ? "bg-[#0a3656]/75 border-[#bfe6ff]/30" : "bg-blue-700/60 border-blue-400/30"
+                          )} {...props} />
                         ),
                         code: ({ node, inline, className, children, ...props }: any) => {
                           if (inline) {
-                            return <code className="bg-blue-700/50 px-1 py-0.5 rounded text-[0.9em] font-mono break-all" {...props}>{children}</code>;
+                            return (
+                              <code className={cn(
+                                "px-1 py-0.5 rounded text-[0.9em] font-mono break-all",
+                                isWinter ? "bg-[#0a3656]/65" : "bg-blue-700/50"
+                              )} {...props}>{children}</code>
+                            );
                           }
                           return <code className={cn("break-all sm:break-normal text-xs font-mono", className)} {...props}>{children}</code>;
                         }
@@ -489,7 +509,10 @@ export function ChatMessage({
 
                   {/* Tombol Show More / Show Less */}
                   {isLongUserMessage && (
-                    <div className="pt-2 flex justify-center border-t border-blue-500/30 mt-2">
+                    <div className={cn(
+                      "pt-2 flex justify-center border-t mt-2",
+                      isWinter ? "border-[#bfe6ff]/30" : "border-blue-500/30"
+                    )}>
                       <button
                         type="button"
                         onClick={() => setIsUserExpanded(prev => !prev)}
@@ -506,13 +529,18 @@ export function ChatMessage({
                 <div className="mt-1.5 flex items-center gap-1.5 text-slate-400 text-xs">
                   <button
                     onClick={handleCopyCleanMessage}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer text-[11px] font-medium"
+                    className={cn(
+                      "inline-flex items-center gap-1 px-2 py-1 rounded-md transition-colors cursor-pointer text-[11px] font-medium",
+                      isWinter
+                        ? "winter-msg-action"
+                        : "text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                    )}
                     title={isId ? 'Salin teks pesan Anda' : 'Copy your message text'}
                   >
                     {copiedMessage ? (
                       <>
-                        <Check size={12} className="text-emerald-500" />
-                        <span className="text-emerald-500 font-semibold">{isId ? 'Tersalin!' : 'Copied!'}</span>
+                        <Check size={12} className="text-emerald-600" />
+                        <span className="text-emerald-600 font-semibold">{isId ? 'Tersalin!' : 'Copied!'}</span>
                       </>
                     ) : (
                       <>
@@ -526,7 +554,12 @@ export function ChatMessage({
                   {onEdit && (
                     <button
                       onClick={() => setIsEditing(true)}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer text-[11px] font-medium"
+                      className={cn(
+                        "inline-flex items-center gap-1 px-2 py-1 rounded-md transition-colors cursor-pointer text-[11px] font-medium",
+                        isWinter
+                          ? "winter-msg-action"
+                          : "text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                      )}
                       title={t.editMessage}
                     >
                       <Pencil size={12} />
@@ -538,7 +571,12 @@ export function ChatMessage({
                   {onStop && (
                     <button
                       onClick={onStop}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-rose-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer text-[11px] font-medium"
+                      className={cn(
+                        "inline-flex items-center gap-1 px-2 py-1 rounded-md transition-colors cursor-pointer text-[11px] font-medium",
+                        isWinter
+                          ? "bg-[#fffffff2] border border-rose-200 text-rose-600 hover:bg-rose-50 shadow-xs"
+                          : "text-rose-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                      )}
                       title={isId ? 'Hentikan respons' : 'Stop generating'}
                     >
                       <Power size={12} />
@@ -622,7 +660,12 @@ export function ChatMessage({
             ) : (
               /* Konten Utama Pesan AI Biasa */
               (displayContent || content || message.isGeneratingImage || message.generatedImageUrl) ? (
-                <div className="w-full text-[15px] text-slate-900 dark:text-slate-100 leading-relaxed font-normal break-words">
+                <div className={cn(
+                  "w-full leading-relaxed font-normal break-words",
+                  isWinter
+                    ? "winter-msg winter-msg-ai px-4 py-3 text-left"
+                    : "text-[15px] text-slate-900 dark:text-slate-100"
+                )}>
                 {/* KEBUTUHAN UTAMA: Kartu Image Generation (Persegi Shifting Gradient Abu-Abu -> Crossfade Gambar) */}
                 {(message.isGeneratingImage || message.generatedImageUrl || (message.generatedImageUrls && message.generatedImageUrls.length > 0)) && (
                   <div className="w-full my-2">
@@ -768,8 +811,16 @@ export function ChatMessage({
                 </div>
               ) : (
                 !isThinkingComplete && (
-                  <div className="flex items-center gap-2 text-xs text-slate-400 py-1 font-medium">
-                    <span className="w-2 h-2 rounded-full bg-blue-500 animate-ping" />
+                  <div className={cn(
+                    "flex items-center gap-2 text-xs font-medium",
+                    isWinter
+                      ? "winter-loading-pill"
+                      : "text-slate-400 py-1"
+                  )}>
+                    <span className={cn(
+                      "w-2 h-2 rounded-full animate-ping",
+                      isWinter ? "bg-[#0f4c75]" : "bg-blue-500"
+                    )} />
                     <span>{isId ? 'Menyusun jawaban...' : 'Thinking and generating response...'}</span>
                   </div>
                 )
@@ -786,7 +837,9 @@ export function ChatMessage({
                     "inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer border shadow-2xs",
                     copiedMessage
                       ? "bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800"
-                      : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-700 border-slate-200 dark:border-slate-700"
+                      : isWinter
+                        ? "winter-msg-action"
+                        : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-700 border-slate-200 dark:border-slate-700"
                   )}
                   title={isId ? "Salin teks jawaban bersih" : "Copy clean response text"}
                 >
@@ -799,7 +852,7 @@ export function ChatMessage({
                     </>
                   ) : (
                     <>
-                      <Copy size={13} className="text-slate-500 dark:text-slate-400" />
+                      <Copy size={13} className={isWinter ? "text-[#1672b8]" : "text-slate-500 dark:text-slate-400"} />
                       <span>{isId ? 'Salin' : 'Copy'}</span>
                     </>
                   )}
@@ -809,10 +862,15 @@ export function ChatMessage({
                 {onRetry && (
                   <button
                     onClick={() => onRetry(message.id)}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 transition-all cursor-pointer shadow-2xs active:scale-95"
+                    className={cn(
+                      "inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer border shadow-2xs active:scale-95",
+                      isWinter
+                        ? "winter-msg-action"
+                        : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-700 border-slate-200 dark:border-slate-700"
+                    )}
                     title={isId ? "Minta AI menjawab ulang pertanyaan ini" : "Regenerate AI response"}
                   >
-                    <RotateCcw size={13} className="text-slate-500 dark:text-slate-400" />
+                    <RotateCcw size={13} className={isWinter ? "text-[#1672b8]" : "text-slate-500 dark:text-slate-400"} />
                     <span>{isId ? 'Jawab Ulang' : 'Retry'}</span>
                   </button>
                 )}

@@ -411,7 +411,7 @@ html[data-app-style="winter_2026_bluefox"] .winter-static-only {
   inset: 0;
   overflow: hidden;
   pointer-events: none;
-  z-index: 15;
+  z-index: 5;
 }
 
 .winter-flake {
@@ -1001,6 +1001,86 @@ html[data-app-style="winter_2026_bluefox"] .winter-static-only {
   border: 1.5px solid #cfe8fb !important;
   box-shadow: 0 2px 8px rgba(59, 130, 198, 0.14), inset 0 0 10px rgba(191, 228, 255, 0.45) !important;
 }
+/* Chat message bubbles & states for Winter 2026 Bluefox */
+.winter-chatting {
+  padding-top: 16px;
+}
 
+.winter-msg {
+  position: relative;
+  z-index: 6;
+  font-size: 14px;
+  line-height: 1.65;
+  border-radius: 18px;
+  overflow-wrap: anywhere;
+}
 
+.winter-msg-user {
+  background: #0f4c75 !important;
+  color: #ffffff !important;
+  border: 1.5px solid #bfe6ff !important;
+  border-bottom-right-radius: 4px !important;
+  box-shadow: 0 4px 14px rgba(15, 76, 117, 0.28) !important;
+}
 
+.winter-msg-ai {
+  background: #fffffff2 !important;
+  color: #0b2545 !important;
+  border: 1.5px solid #ffffff !important;
+  box-shadow: 0 4px 14px rgba(30, 74, 117, 0.25) !important;
+}
+
+.winter-msg-ai .markdown-body {
+  color: #0b2545;
+}
+
+.winter-msg-ai .markdown-body :is(h1, h2, h3, h4, h5, h6, strong, b) {
+  color: #0b2545;
+}
+
+.winter-msg-ai .markdown-body :is(p, li, td, th, blockquote) {
+  color: #0f2b4a;
+}
+
+.winter-msg-ai .markdown-body a {
+  color: #1672b8;
+}
+
+.winter-msg-ai .markdown-body hr {
+  border-color: #cfe8fb;
+}
+
+.winter-msg-ai .markdown-body table {
+  border-color: #cfe8fb;
+}
+
+.winter-msg-ai .markdown-body th {
+  background: #eaf5ff;
+}
+
+.winter-msg-action {
+  background: #ffffffeb !important;
+  color: #0f3a63 !important;
+  border: 1px solid #d5ecfc !important;
+  box-shadow: 0 2px 8px rgba(30, 74, 117, 0.16) !important;
+}
+
+.winter-msg-action:hover {
+  background: #f0f9ff !important;
+  color: #0b2545 !important;
+  border-color: #bfe6ff !important;
+}
+
+.winter-loading-pill {
+  position: relative;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 18px;
+  background: #fffffff2;
+  color: #0b2545;
+  border: 1.5px solid #ffffff;
+  box-shadow: 0 4px 14px rgba(30, 74, 117, 0.25);
+}

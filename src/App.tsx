@@ -5076,7 +5076,13 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
       <div className="flex-1 flex overflow-hidden w-full relative z-10">
         <div className="flex-1 flex flex-col min-w-0 overflow-hidden relative">
           {/* Main Chat Area */}
-          <main onScroll={handleScroll} className="flex-1 overflow-y-auto w-full scroll-smooth relative">
+          <main
+            onScroll={handleScroll}
+            className={cn(
+              "flex-1 overflow-y-auto w-full scroll-smooth relative",
+              isWinter && messages.length > 0 && "winter-chatting"
+            )}
+          >
         {messages.length === 0 ? (
           <div className="min-h-full flex flex-col items-center justify-center px-4 py-10 max-w-2xl mx-auto">
             <h2 className={cn(
@@ -5138,12 +5144,13 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
             </div>
           </div>
         ) : (
-          <div className="pb-4">
+          <div className={cn("pb-4", isWinter && "relative z-[6]")}>
             {messages.map(msg => (
               <ChatMessage 
                 key={msg.id} 
                 message={msg} 
                 isAdminBadge={isAdminBadge}
+                isWinter={isWinter}
                 onEdit={handleEditMessage} 
                 onRetry={handleRetryMessage}
                 onStop={isLoading ? stopGeneration : undefined} 
@@ -5171,16 +5178,26 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                 <motion.div 
                   initial={{ opacity: 0 }} 
                   animate={{ opacity: 1 }}
-                  className="py-4 sm:py-5 px-4 sm:px-8 flex w-full"
+                  className={cn(
+                    "flex w-full",
+                    isWinter ? "relative z-[6] py-2 px-3 sm:px-6" : "py-4 sm:py-5 px-4 sm:px-8"
+                  )}
                 >
-                  <div className="max-w-3xl mx-auto flex w-full items-center gap-3 pl-1 sm:pl-2">
+                  <div className={cn(
+                    isWinter
+                      ? "winter-loading-pill"
+                      : "max-w-3xl mx-auto flex w-full items-center gap-3 pl-1 sm:pl-2"
+                  )}>
                     <div className="flex items-center gap-1.5 shrink-0">
-                      <div className="w-2.5 h-2.5 rounded-full bg-blue-600 animate-bounce" style={{ animationDelay: '0ms' }} />
-                      <div className="w-2.5 h-2.5 rounded-full bg-blue-600 animate-bounce" style={{ animationDelay: '150ms' }} />
-                      <div className="w-2.5 h-2.5 rounded-full bg-blue-600 animate-bounce" style={{ animationDelay: '300ms' }} />
+                      <div className={cn("w-2.5 h-2.5 rounded-full animate-bounce", isWinter ? "bg-[#0f4c75]" : "bg-blue-600")} style={{ animationDelay: '0ms' }} />
+                      <div className={cn("w-2.5 h-2.5 rounded-full animate-bounce", isWinter ? "bg-[#0f4c75]" : "bg-blue-600")} style={{ animationDelay: '150ms' }} />
+                      <div className={cn("w-2.5 h-2.5 rounded-full animate-bounce", isWinter ? "bg-[#0f4c75]" : "bg-blue-600")} style={{ animationDelay: '300ms' }} />
                     </div>
                     {mediaUploadWaitMessage && (
-                      <span className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 font-medium">
+                      <span className={cn(
+                        "text-xs sm:text-sm font-medium",
+                        isWinter ? "text-[#0b2545]" : "text-slate-600 dark:text-slate-300"
+                      )}>
                         {mediaUploadWaitMessage}
                       </span>
                     )}
