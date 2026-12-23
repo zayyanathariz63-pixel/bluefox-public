@@ -29,6 +29,8 @@ import { SessionExpiredModal } from './components/SessionExpiredModal';
 import { LiveChatInvitePage } from './components/LiveChatInvitePage';
 import { BluefoxLiveChatRoom } from './components/BluefoxLiveChatRoom';
 import { AccountIceAnimation, AccountIceAnimationHandle } from './components/AccountIceAnimation';
+import { WinterHomeScene } from './components/WinterHomeScene';
+import { WinterOverlaySnow } from './components/WinterOverlaySnow';
 import { 
   SavedAccount, 
   recordCurrentSession, 
@@ -4841,7 +4843,7 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
           isBlueRilis 
             ? "bg-[#070b14] text-slate-100" 
             : isWinter
-              ? "bg-[#eefaff] text-[#103247] app-clean-grid"
+              ? "bg-[#6f92bd] text-[#0b2545]"
               : "bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 app-clean-grid"
         )}>
           {/* Subtle light & dark blue backdrop glow for Blue Rilis Home */}
@@ -4853,10 +4855,8 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
             </div>
           )}
 
-          {/* Static frozen frost fern corners & inner ice rim for winter 2026 bluefox (no animation) */}
-          {isWinter && (
-            <div className="absolute inset-0 pointer-events-none z-[1] winter-frost-backdrop" aria-hidden="true" />
-          )}
+          {/* Winter 2026 Bluefox pine forest SVG scene & falling snowflakes */}
+          {isWinter && <WinterHomeScene />}
 
         {/* Header */}
         <header className={cn(
@@ -4864,19 +4864,19 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
           isBlueRilis 
             ? "bg-[#090f1d]/85 border-b border-blue-500/25 text-white" 
             : isWinter
-              ? "winter-frost-panel border-b border-[#73b4da] text-[#0f3247]"
+              ? "winter-home-header text-[#1672b8]"
               : "bg-white/90 dark:bg-slate-950/90 border-b border-slate-200/80 dark:border-slate-800/80"
         )}>
         <div className="max-w-5xl mx-auto px-3 md:px-4 h-14 flex items-center justify-between">
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1.5">
             <button 
               onClick={() => setIsSidebarOpen(true)}
               className={cn(
-                "w-10 h-10 -ml-2 rounded-xl flex items-center justify-center transition-colors cursor-pointer",
+                "w-10 h-10 -ml-1 rounded-xl flex items-center justify-center transition-colors cursor-pointer",
                 isBlueRilis 
                   ? "text-slate-300 hover:text-white hover:bg-slate-800/60" 
                   : isWinter
-                    ? "text-[#17577c] hover:text-[#0e2d40] hover:bg-[#d2ecfc]/80"
+                    ? "winter-ic-btn"
                     : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/60"
               )}
               title={lang === 'id' ? "Buka Menu & Riwayat" : "Open Menu"}
@@ -4890,7 +4890,7 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                 isBlueRilis 
                   ? "text-slate-300 hover:text-white hover:bg-slate-800/60" 
                   : isWinter
-                    ? "text-[#17577c] hover:text-[#0e2d40] hover:bg-[#d2ecfc]/80"
+                    ? "winter-ic-btn"
                     : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/60"
               )}
               title={lang === 'id' ? "Percakapan Baru" : "New Chat"}
@@ -4918,7 +4918,7 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                     isBlueRilis 
                       ? "bg-slate-900/80 hover:bg-slate-850 border border-blue-500/30 text-slate-200" 
                       : isWinter
-                        ? "bg-[#e6f7ff]/95 hover:bg-[#d6effd] border border-[#73b4da] text-[#103247] shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_2px_6px_rgba(75,160,210,0.16)]"
+                        ? "winter-model-pill"
                         : "bg-slate-50 dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-850 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200"
                   )}
                   title="Pilih Model AI & Smart Select"
@@ -4988,7 +4988,12 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
 
             <button
               onClick={() => setIsExportDropdownOpen(!isExportDropdownOpen)}
-              className="w-10 h-10 rounded-xl flex items-center justify-center text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors cursor-pointer"
+              className={cn(
+                "w-10 h-10 rounded-xl flex items-center justify-center transition-colors cursor-pointer",
+                isWinter
+                  ? "winter-ic-btn"
+                  : "text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/60"
+              )}
               title={lang === 'id' ? "Export Konversasi" : "Export Chat"}
             >
               <Download size={18} />
@@ -5005,20 +5010,45 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: -5, scale: 0.95 }}
                     transition={{ duration: 0.15 }}
-                    className="absolute right-0 top-12 w-48 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl z-20 py-1 overflow-hidden"
+                    className={cn(
+                      "absolute right-0 top-12 w-52 rounded-xl shadow-xl z-20 py-1.5",
+                      isWinter
+                        ? "winter-export-menu"
+                        : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden"
+                    )}
                   >
-                    <div className="px-3 py-2 border-b border-slate-100 dark:border-slate-800 mb-1">
-                      <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">{lang === 'id' ? 'Export Chat' : 'Export Chat'}</p>
+                    <div className={cn(
+                      "px-3 py-2 mb-1",
+                      isWinter
+                        ? "winter-export-title"
+                        : "border-b border-slate-100 dark:border-slate-800"
+                    )}>
+                      <p className={cn(
+                        "text-xs",
+                        isWinter
+                          ? "font-bold text-[#174a73] winter-subheading"
+                          : "font-semibold text-slate-500 dark:text-slate-400"
+                      )}>{lang === 'id' ? 'Export Chat' : 'Export Chat'}</p>
                     </div>
                     <button
                       onClick={() => { exportChat('markdown'); setIsExportDropdownOpen(false); }}
-                      className="w-full text-left px-3 py-2 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                      className={cn(
+                        "w-full text-left px-3 py-2 text-sm transition-colors cursor-pointer",
+                        isWinter
+                          ? "text-[#0f3a63] font-medium hover:bg-[#d8eeff] active:bg-[#c2e4ff]"
+                          : "text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                      )}
                     >
                       Format Markdown (.md)
                     </button>
                     <button
                       onClick={() => { exportChat('json'); setIsExportDropdownOpen(false); }}
-                      className="w-full text-left px-3 py-2 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                      className={cn(
+                        "w-full text-left px-3 py-2 text-sm transition-colors cursor-pointer",
+                        isWinter
+                          ? "text-[#0f3a63] font-medium hover:bg-[#d8eeff] active:bg-[#c2e4ff]"
+                          : "text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                      )}
                     >
                       Format JSON (.json)
                     </button>
@@ -5043,22 +5073,35 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
       )}
 
       {/* Container Kolom Chat & Panel Samping Bluefox Motion */}
-      <div className="flex-1 flex overflow-hidden w-full relative">
+      <div className="flex-1 flex overflow-hidden w-full relative z-10">
         <div className="flex-1 flex flex-col min-w-0 overflow-hidden relative">
           {/* Main Chat Area */}
           <main onScroll={handleScroll} className="flex-1 overflow-y-auto w-full scroll-smooth relative">
         {messages.length === 0 ? (
-          <div className="min-h-full flex flex-col items-center justify-center px-4 py-8 max-w-2xl mx-auto">
-            <h2 className="text-xl md:text-3xl font-bold text-slate-900 dark:text-slate-100 mb-3 tracking-tight text-center leading-tight">
+          <div className="min-h-full flex flex-col items-center justify-center px-4 py-10 max-w-2xl mx-auto">
+            <h2 className={cn(
+              "font-bold tracking-tight text-center leading-tight",
+              isWinter
+                ? "winter-home-title text-2xl sm:text-3xl md:text-4xl mb-6"
+                : "text-xl md:text-3xl text-slate-900 dark:text-slate-100 mb-3"
+            )}>
               {lang === 'id' ? 'Apa yang bisa saya bantu hari ini?' : 'How can I assist you today?'}
             </h2>
-            <p className="text-slate-500 dark:text-slate-400 max-w-md text-center text-xs md:text-sm mb-8 leading-relaxed px-4 md:px-0">
+            <p className={cn(
+              "max-w-md text-center text-xs md:text-sm leading-relaxed",
+              isWinter
+                ? "winter-home-subtitle px-4 py-2.5 mb-7"
+                : "text-slate-500 dark:text-slate-400 mb-8 px-4 md:px-0"
+            )}>
               {lang === 'id' 
                 ? 'Asisten AI cerdas untuk bertukar ide, penulisan kode, penelusuran web real-time, dan otomasi tugas.' 
                 : 'Intelligent AI assistant for coding, real-time web search, data synthesis, and task automation.'}
             </p>
             
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2 md:gap-3 w-full">
+            <div className={cn(
+              "grid grid-cols-1 md:grid-cols-2 w-full",
+              isWinter ? "gap-4 md:gap-4" : "gap-2 md:gap-3"
+            )}>
               {(lang === 'id' ? [
                 "Tuliskan draf email lamaran kerja",
                 "@search berita teknologi AI terkini hari ini",
@@ -5073,10 +5116,23 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                 <button
                   key={idx}
                   onClick={() => handleSendMessage(suggestion)}
-                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-blue-500 dark:hover:border-blue-500 hover:shadow-sm transition-all rounded-xl p-3.5 md:p-4 text-left group flex items-center justify-between cursor-pointer"
+                  className={cn(
+                    "transition-all rounded-2xl p-3.5 md:p-4 text-left group flex items-center justify-between cursor-pointer",
+                    isWinter
+                      ? "winter-chip hover:brightness-[1.03] active:scale-[0.99]"
+                      : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-blue-500 dark:hover:border-blue-500 hover:shadow-sm rounded-xl"
+                  )}
                 >
-                  <span className="text-sm font-medium text-slate-700 dark:text-slate-200 group-hover:text-blue-600 dark:group-hover:text-blue-400 leading-snug">{suggestion}</span>
-                  <Sparkles size={14} className="text-blue-500 opacity-0 group-hover:opacity-100 transition-opacity shrink-0 ml-2" />
+                  <span className={cn(
+                    "text-sm font-medium leading-snug",
+                    isWinter
+                      ? "text-[#123a60]"
+                      : "text-slate-700 dark:text-slate-200 group-hover:text-blue-600 dark:group-hover:text-blue-400"
+                  )}>{suggestion}</span>
+                  <Sparkles size={14} className={cn(
+                    "opacity-0 group-hover:opacity-100 transition-opacity shrink-0 ml-2",
+                    isWinter ? "text-[#1672b8]" : "text-blue-500"
+                  )} />
                 </button>
               ))}
             </div>
@@ -5177,10 +5233,10 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
 
       {/* Input Form / Read Mode Indicator */}
       <footer className={cn(
-        "border-t pt-2 shrink-0 relative z-20",
+        "border-t shrink-0 relative z-20",
         isWinter
-          ? "winter-frost-panel border-[#73b4da]"
-          : "bg-white dark:bg-slate-950 border-slate-200/80 dark:border-slate-800/80"
+          ? "winter-footer pt-4"
+          : "bg-white dark:bg-slate-950 border-slate-200/80 dark:border-slate-800/80 pt-2"
       )}>
         {sharedAccessMode === 'read' ? (
           <div className="py-5 px-4 flex flex-col items-center justify-center gap-2.5 max-w-xl mx-auto text-center">
@@ -5284,7 +5340,7 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                 isBlueRilis 
                   ? "bg-[#090f1d] border-r border-blue-500/20 text-slate-100 shadow-[0_0_50px_rgba(15,23,42,0.8)]" 
                   : isWinter
-                    ? "winter-frost-panel border-r border-[#73b4da] text-[#103247] shadow-[0_0_36px_rgba(75,160,210,0.28)]"
+                    ? "winter-sidebar"
                     : "bg-white border-r border-slate-200 text-slate-900"
               )}
             >
@@ -5316,7 +5372,12 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                   <>
                     <button 
                       onClick={startNewChat} 
-                      className="flex items-center gap-3 px-4 py-3 text-white bg-blue-600 rounded-xl hover:bg-blue-700 active:bg-blue-800 transition-colors text-sm font-semibold mb-1.5 shadow-sm cursor-pointer"
+                      className={cn(
+                        "flex items-center gap-3 px-4 py-3 rounded-xl transition-colors text-sm font-semibold mb-2.5 shadow-sm cursor-pointer",
+                        isWinter
+                          ? "winter-sidebar-new"
+                          : "text-white bg-blue-600 hover:bg-blue-700 active:bg-blue-800"
+                      )}
                     >
                       <Sparkles size={18} />
                       <span>{t.newChat}</span>
@@ -5325,9 +5386,14 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                     {isAdminBadge && (
                       <button
                         onClick={handleOpenLiveChatPopup}
-                        className="flex items-center gap-3 px-4 py-2.5 text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors text-sm font-semibold mb-2 cursor-pointer"
+                        className={cn(
+                          "flex items-center gap-3 px-4 py-2.5 rounded-xl transition-colors text-sm font-semibold mb-2.5 cursor-pointer",
+                          isWinter
+                            ? "winter-sidebar-row-card"
+                            : "text-slate-800 bg-slate-100 hover:bg-slate-200"
+                        )}
                       >
-                        <Users size={18} className="text-blue-600" />
+                        <Users size={18} className={isWinter ? "text-[#1672b8]" : "text-blue-600"} />
                         <span>{lang === 'id' ? 'Live Chat' : 'Live Chat'}</span>
                       </button>
                     )}
@@ -5398,24 +5464,30 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                       )}
                     </div>
 
-                    <div className="my-1 border-t border-slate-200" />
+                    <div className={cn("my-1", isWinter ? "winter-icicle-hr" : "border-t border-slate-200")} />
                   </>
                 )}
 
                 {/* 2. BAGIAN TENGAH: Riwayat Chat User (Dengan Search, Mode Fullscreen, Pin Priority, dan Tahan 1 Detik untuk Pin/Hapus) */}
                 <div className="flex-1 flex flex-col pt-2 min-h-0">
                   <div className="flex items-center justify-between px-3 mb-2">
-                    <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                    <span className={cn(
+                      "text-[11px] font-bold uppercase tracking-wider",
+                      isWinter ? "winter-subheading" : "text-slate-500"
+                    )}>
                       {t.chatHistory}
                     </span>
-                    <span className="text-[10px] text-slate-400 font-mono">
+                    <span className={cn(
+                      "text-[10px] font-mono",
+                      isWinter ? "text-[#477399]" : "text-slate-400"
+                    )}>
                       {lang === 'id' ? 'Tahan 1dtk: Opsi' : 'Hold 1s: Options'}
                     </span>
                   </div>
 
                   <div className="flex items-center gap-1.5 mb-2.5 px-2">
-                    <div className="relative flex-1">
-                      <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <div className={cn("relative flex-1", isWinter && "winter-sidebar-search")}>
+                      <Search size={14} className={cn("absolute left-3 top-1/2 -translate-y-1/2 z-10", isWinter ? "text-[#1672b8]" : "text-slate-400")} />
                       <input 
                         type="text" 
                         placeholder={t.searchHistory} 
@@ -5428,7 +5500,12 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                     <button
                       type="button"
                       onClick={() => setIsHistoryFullScreen(prev => !prev)}
-                      className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 transition-colors shrink-0 cursor-pointer"
+                      className={cn(
+                        "p-1.5 rounded-lg transition-colors shrink-0 cursor-pointer",
+                        isWinter
+                          ? "winter-ico-tile"
+                          : "border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+                      )}
                       title={isHistoryFullScreen ? (lang === 'id' ? 'Kecilkan riwayat' : 'Exit full screen') : (lang === 'id' ? 'Layar penuh riwayat chat' : 'Full screen chat history')}
                       aria-label="Mode Layar Penuh Riwayat Chat"
                     >
@@ -5526,13 +5603,13 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                   isBlueRilis
                     ? "border-blue-500/20 bg-slate-900/60"
                     : isWinter
-                      ? "border-[#73b4da] bg-[#e0f2fd]/85"
+                      ? "winter-sidebar-foot winter-sidebar-icicle-top"
                       : "border-slate-200 bg-slate-50/50"
                 )}
               >
                 <div
                   ref={accountContentRef}
-                  className="p-4 flex flex-col gap-3"
+                  className={cn("p-4 flex flex-col gap-3", isWinter && "pt-6")}
                 >
                   <div className="flex items-center gap-3 px-2">
                     <UserGradientAvatar 
@@ -5603,7 +5680,7 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                         isBlueRilis 
                           ? "border-blue-500/30 bg-slate-800/60 hover:bg-slate-750 text-slate-200 hover:text-white" 
                           : isWinter
-                            ? "border-[#73b4da] bg-[#f4faff]/95 hover:bg-[#d6effd] text-[#17577c] shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]"
+                            ? "winter-sidebar-row-card"
                             : "border-slate-200 bg-white hover:bg-blue-50/70 hover:border-blue-300 text-slate-700 hover:text-blue-700"
                       )}
                     >
@@ -5673,12 +5750,24 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
               animate={{ y: 0 }}
               exit={{ y: "-100%" }}
               transition={{ type: "spring", damping: 25, stiffness: 200 }}
-              className="relative w-full max-h-[75vh] md:max-h-[55vh] bg-white border-b border-slate-200 shadow-2xl z-40 overflow-y-auto text-slate-900"
+              className={cn(
+                "relative w-full max-h-[78vh] md:max-h-[60vh] border-b shadow-2xl z-40 overflow-y-auto",
+                isWinter
+                  ? "winter-modal-sheet"
+                  : "bg-white border-slate-200 text-slate-900"
+              )}
             >
-              <div className="max-w-3xl mx-auto px-4 md:px-8 py-6 md:py-8">
-                <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-200">
+              {isWinter && <WinterOverlaySnow showDrift={true} count={20} />}
+              <div className="relative z-10 max-w-3xl mx-auto px-4 md:px-8 py-6 md:py-8">
+                <div className={cn(
+                  "flex items-center justify-between",
+                  isWinter ? "mb-1 pb-2" : "mb-4 pb-3 border-b border-slate-200"
+                )}>
                   <div>
-                    <h3 className="text-base md:text-lg font-bold text-slate-900 tracking-tight">Pilih Model AI</h3>
+                    <h3 className={cn(
+                      "text-base md:text-lg font-bold tracking-tight",
+                      isWinter ? "winter-heading-outline text-xl md:text-2xl" : "text-slate-900"
+                    )}>Pilih Model AI</h3>
                   </div>
                   <div className="flex items-center gap-2">
                     <button 
@@ -5686,22 +5775,30 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                         setIsModelSelectorOpen(false);
                         setIsVisionSelectorOpen(true);
                       }}
-                      className={`p-2 rounded-full transition-all cursor-pointer flex items-center justify-center ${
-                        isVisionActive 
-                          ? 'text-cyan-700 bg-cyan-50 border border-cyan-300 hover:bg-cyan-100 shadow-xs' 
-                          : 'text-slate-600 hover:text-slate-900 bg-slate-100 border border-slate-200 hover:bg-slate-200'
-                      }`}
+                      className={cn(
+                        "p-2 rounded-full transition-all cursor-pointer flex items-center justify-center",
+                        isWinter
+                          ? isVisionActive ? "winter-ico-tile-active" : "winter-pill-btn"
+                          : isVisionActive 
+                            ? 'text-cyan-700 bg-cyan-50 border border-cyan-300 hover:bg-cyan-100 shadow-xs' 
+                            : 'text-slate-600 hover:text-slate-900 bg-slate-100 border border-slate-200 hover:bg-slate-200'
+                      )}
                       title={isVisionActive ? 'Mode Vision (Aktif)' : 'Pengaturan Mode Vision'}
                       aria-label="Pengaturan Mode Vision"
                     >
-                      {isVisionActive ? <Eye size={16} className="text-cyan-600" /> : <EyeOff size={16} />}
+                      {isVisionActive ? <Eye size={16} className={isWinter ? "text-white" : "text-cyan-600"} /> : <EyeOff size={16} />}
                     </button>
                     <button 
                       onClick={() => {
                         setIsModelSelectorOpen(false);
                         setIsSmartSelectOpen(true);
                       }}
-                      className="text-xs font-semibold text-purple-700 hover:text-purple-800 bg-purple-50 border border-purple-200 hover:bg-purple-100 px-3 py-1.5 rounded-full transition-all cursor-pointer flex items-center gap-1.5"
+                      className={cn(
+                        "text-xs font-semibold px-3 py-1.5 rounded-full transition-all cursor-pointer flex items-center gap-1.5",
+                        isWinter
+                          ? "winter-pill-purple"
+                          : "text-purple-700 hover:text-purple-800 bg-purple-50 border border-purple-200 hover:bg-purple-100"
+                      )}
                       title="Atur tingkat penalaran"
                     >
                       <SlidersHorizontal size={14} />
@@ -5709,12 +5806,18 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                     </button>
                     <button 
                       onClick={() => setIsModelSelectorOpen(false)}
-                      className="text-xs font-semibold text-slate-700 hover:text-slate-900 bg-slate-100 border border-slate-200 hover:bg-slate-200 px-3 py-1.5 rounded-full transition-all cursor-pointer"
+                      className={cn(
+                        "text-xs font-semibold px-3 py-1.5 rounded-full transition-all cursor-pointer",
+                        isWinter
+                          ? "winter-pill-btn"
+                          : "text-slate-700 hover:text-slate-900 bg-slate-100 border border-slate-200 hover:bg-slate-200"
+                      )}
                     >
                       Tutup
                     </button>
                   </div>
                 </div>
+                {isWinter && <div className="winter-icicle-hr mb-5" aria-hidden="true" />}
 
                 {visionLockedNotice && (
                   <motion.div 
@@ -5728,74 +5831,101 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                   </motion.div>
                 )}
                 
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 md:gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-4 pt-1">
                   {/* Bluefox Pro (agnes-3.0-flash) Choice - ACTIVE & VISION */}
                   <button 
                     onClick={() => handleSelectModel('agnes-3.0-flash')}
-                    className={`flex flex-col text-left p-4 md:p-5 rounded-2xl border transition-all relative cursor-pointer ${
-                      selectedModel === 'agnes-3.0-flash'
-                        ? 'bg-blue-50/70 border-2 border-blue-600 shadow-sm' 
-                        : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50'
-                    }`}
+                    className={cn(
+                      "flex flex-col text-left p-4 md:p-5 rounded-2xl border transition-all relative cursor-pointer",
+                      isWinter
+                        ? selectedModel === 'agnes-3.0-flash'
+                          ? "winter-snow-card winter-snow-card-sel"
+                          : "winter-snow-card"
+                        : selectedModel === 'agnes-3.0-flash'
+                          ? 'bg-blue-50/70 border-2 border-blue-600 shadow-sm' 
+                          : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50'
+                    )}
                   >
                     <div className="flex items-center justify-between mb-3.5 md:mb-4">
                       <img
                         src={getModelLogoUrl('agnes-3.0-flash')}
                         alt="Bluefox Pro"
-                        className="w-10 h-10 md:w-11 md:h-11 rounded-xl object-cover border border-slate-200 bg-white shrink-0 shadow-2xs"
+                        className={cn(
+                          "w-10 h-10 md:w-11 md:h-11 rounded-xl object-cover shrink-0 shadow-2xs p-0.5",
+                          isWinter ? "winter-ico-tile" : "border border-slate-200 bg-white"
+                        )}
                       />
                       <div className="flex items-center gap-1.5 flex-wrap justify-end">
                         {(() => {
                           const effort = getSmartSelectEffort('agnes-3.0-flash', smartSelectLevel);
                           return (
-                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1 border ${
-                              effort === 'max' ? 'bg-fuchsia-100 dark:bg-fuchsia-950/60 text-fuchsia-700 dark:text-fuchsia-300 border-fuchsia-200 dark:border-fuchsia-800' :
-                              effort === 'high' ? 'bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-800' :
-                              effort === 'medium' ? 'bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800' :
-                              'bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800'
-                            }`}>
+                            <span className={cn(
+                              "text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1 border",
+                              isWinter
+                                ? (effort === 'max' || effort === 'high' ? "winter-pill-purple" : "winter-pill-btn")
+                                : effort === 'max' ? 'bg-fuchsia-100 dark:bg-fuchsia-950/60 text-fuchsia-700 dark:text-fuchsia-300 border-fuchsia-200 dark:border-fuchsia-800' :
+                                  effort === 'high' ? 'bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-800' :
+                                  effort === 'medium' ? 'bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800' :
+                                  'bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800'
+                            )}>
                               <Sliders size={10} /> {effort.toUpperCase()}
                             </span>
                           );
                         })()}
                         {isVisionActive && (
-                          <span className="text-[10px] font-bold bg-cyan-50 text-cyan-700 border border-cyan-200 px-2 py-0.5 rounded-full flex items-center gap-1">
+                          <span className={cn(
+                            "text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1 border",
+                            isWinter ? "winter-pill-btn" : "bg-cyan-50 text-cyan-700 border-cyan-200"
+                          )}>
                             <Eye size={10} /> Vision
                           </span>
                         )}
                       </div>
                     </div>
-                    <h4 className="font-bold text-slate-900 text-sm md:text-base leading-snug">Bluefox Pro</h4>
-                    <span className="text-[10px] text-blue-600 font-bold tracking-wider uppercase mt-1">power by agnes-3.0-flash</span>
+                    <h4 className={cn("font-bold text-sm md:text-base leading-snug", isWinter ? "winter-subheading" : "text-slate-900")}>Bluefox Pro</h4>
+                    <span className={cn("text-[10px] font-bold tracking-wider uppercase mt-1", isWinter ? "text-[#1672b8]" : "text-blue-600")}>power by agnes-3.0-flash</span>
                   </button>
 
                   {/* Bluefox Standard (agnes-2.5-flash) Choice */}
                   <button 
                     onClick={() => handleSelectModel('agnes-2.5-flash')}
-                    className={`flex flex-col text-left p-4 md:p-5 rounded-2xl border transition-all relative ${
-                      isVisionActive
-                        ? 'opacity-60 bg-slate-50 border-slate-200 cursor-not-allowed'
-                        : selectedModel === 'agnes-2.5-flash'
-                          ? 'bg-blue-50/70 border-2 border-blue-600 shadow-sm cursor-pointer' 
-                          : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50 cursor-pointer'
-                    }`}
+                    className={cn(
+                      "flex flex-col text-left p-4 md:p-5 rounded-2xl border transition-all relative",
+                      isWinter
+                        ? isVisionActive
+                          ? "winter-snow-card opacity-60 cursor-not-allowed"
+                          : selectedModel === 'agnes-2.5-flash'
+                            ? "winter-snow-card winter-snow-card-sel cursor-pointer"
+                            : "winter-snow-card cursor-pointer"
+                        : isVisionActive
+                          ? 'opacity-60 bg-slate-50 border-slate-200 cursor-not-allowed'
+                          : selectedModel === 'agnes-2.5-flash'
+                            ? 'bg-blue-50/70 border-2 border-blue-600 shadow-sm cursor-pointer' 
+                            : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50 cursor-pointer'
+                    )}
                   >
                     <div className="flex items-center justify-between mb-3.5 md:mb-4">
                       <img
                         src={getModelLogoUrl('agnes-2.5-flash')}
                         alt="Bluefox Standard"
-                        className="w-10 h-10 md:w-11 md:h-11 rounded-xl object-cover border border-slate-200 bg-white shrink-0 shadow-2xs"
+                        className={cn(
+                          "w-10 h-10 md:w-11 md:h-11 rounded-xl object-cover shrink-0 shadow-2xs p-0.5",
+                          isWinter ? "winter-ico-tile" : "border border-slate-200 bg-white"
+                        )}
                       />
                       <div className="flex items-center gap-1.5 flex-wrap justify-end">
                         {(() => {
                           const effort = getSmartSelectEffort('agnes-2.5-flash', smartSelectLevel);
                           return (
-                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1 border ${
-                              effort === 'high' ? 'bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-800' :
-                              effort === 'medium' ? 'bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800' :
-                              effort === 'low' ? 'bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800' :
-                              'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-                            }`}>
+                            <span className={cn(
+                              "text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1 border",
+                              isWinter
+                                ? (effort === 'high' ? "winter-pill-purple" : "winter-pill-btn")
+                                : effort === 'high' ? 'bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-800' :
+                                  effort === 'medium' ? 'bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800' :
+                                  effort === 'low' ? 'bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800' :
+                                  'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                            )}>
                               <Sliders size={10} /> {effort.toUpperCase()}
                             </span>
                           );
@@ -5807,29 +5937,44 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                         )}
                       </div>
                     </div>
-                    <h4 className="font-bold text-slate-900 text-sm md:text-base leading-snug">Bluefox Standard</h4>
-                    <span className="text-[10px] text-blue-600 font-bold tracking-wider uppercase mt-1">power by agnes-2.5-flash</span>
+                    <h4 className={cn("font-bold text-sm md:text-base leading-snug", isWinter ? "winter-subheading" : "text-slate-900")}>Bluefox Standard</h4>
+                    <span className={cn("text-[10px] font-bold tracking-wider uppercase mt-1", isWinter ? "text-[#1672b8]" : "text-blue-600")}>power by agnes-2.5-flash</span>
                   </button>
 
                   {/* Bluefox Dilo (glm-4.7-flash) Choice */}
                   <button 
                     onClick={() => handleSelectModel('glm-4.7-flash')}
-                    className={`flex flex-col text-left p-4 md:p-5 rounded-2xl border transition-all relative ${
-                      isVisionActive 
-                        ? 'opacity-60 bg-slate-50 border-slate-200 cursor-not-allowed' 
-                        : selectedModel === 'glm-4.7-flash'
-                          ? 'bg-blue-50/70 border-2 border-blue-600 shadow-sm cursor-pointer' 
-                          : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50 cursor-pointer'
-                    }`}
+                    className={cn(
+                      "flex flex-col text-left p-4 md:p-5 rounded-2xl border transition-all relative",
+                      isWinter
+                        ? isVisionActive
+                          ? "winter-snow-card opacity-60 cursor-not-allowed"
+                          : selectedModel === 'glm-4.7-flash'
+                            ? "winter-snow-card winter-snow-card-sel cursor-pointer"
+                            : "winter-snow-card cursor-pointer"
+                        : isVisionActive 
+                          ? 'opacity-60 bg-slate-50 border-slate-200 cursor-not-allowed' 
+                          : selectedModel === 'glm-4.7-flash'
+                            ? 'bg-blue-50/70 border-2 border-blue-600 shadow-sm cursor-pointer' 
+                            : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50 cursor-pointer'
+                    )}
                   >
                     <div className="flex items-center justify-between mb-3.5 md:mb-4">
                       <img
                         src={getModelLogoUrl('glm-4.7-flash')}
                         alt="Bluefox Dilo"
-                        className="w-10 h-10 md:w-11 md:h-11 rounded-xl object-cover border border-slate-200 bg-white shrink-0 shadow-2xs"
+                        className={cn(
+                          "w-10 h-10 md:w-11 md:h-11 rounded-xl object-cover shrink-0 shadow-2xs p-0.5",
+                          isWinter ? "winter-ico-tile" : "border border-slate-200 bg-white"
+                        )}
                       />
                       <div className="flex items-center gap-1.5">
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1 border bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800">
+                        <span className={cn(
+                          "text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1 border",
+                          isWinter
+                            ? "winter-pill-purple"
+                            : "bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800"
+                        )}>
                           <Sliders size={10} /> AUTO
                         </span>
                         {isVisionActive && (
@@ -5839,8 +5984,8 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                         )}
                       </div>
                     </div>
-                    <h4 className="font-bold text-slate-900 text-sm md:text-base leading-snug">Bluefox Dilo</h4>
-                    <span className="text-[10px] text-blue-600 font-bold tracking-wider uppercase mt-1">power by glm-4.7-flash</span>
+                    <h4 className={cn("font-bold text-sm md:text-base leading-snug", isWinter ? "winter-subheading" : "text-slate-900")}>Bluefox Dilo</h4>
+                    <span className={cn("text-[10px] font-bold tracking-wider uppercase mt-1", isWinter ? "text-[#1672b8]" : "text-blue-600")}>power by glm-4.7-flash</span>
                   </button>
                 </div>
               </div>
@@ -5865,96 +6010,142 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
               animate={{ y: 0 }}
               exit={{ y: "100%" }}
               transition={{ type: "spring", damping: 25, stiffness: 200 }}
-              className="relative w-full max-h-[80vh] md:max-h-[60vh] bg-white border-t border-slate-200 shadow-2xl z-40 overflow-y-auto rounded-t-3xl text-slate-900"
+              className={cn(
+                "relative w-full max-h-[82vh] md:max-h-[64vh] border-t shadow-2xl z-40 overflow-y-auto rounded-t-3xl",
+                isWinter ? "winter-modal-sheet" : "bg-white border-slate-200 text-slate-900"
+              )}
             >
-              <div className="max-w-3xl mx-auto px-4 md:px-8 py-6 md:py-8">
-                <div className="flex items-center justify-between mb-6 pb-3 border-b border-slate-200">
+              {isWinter && <WinterOverlaySnow showDrift={true} count={18} />}
+              <div className="relative z-10 max-w-3xl mx-auto px-4 md:px-8 py-6 md:py-8">
+                <div className={cn(
+                  "flex items-center justify-between",
+                  isWinter ? "mb-1 pb-2" : "mb-6 pb-3 border-b border-slate-200"
+                )}>
                   <div>
-                    <h3 className="text-base md:text-lg font-bold text-slate-900 tracking-tight flex items-center gap-2">
-                      <Eye size={20} className="text-cyan-600" />
+                    <h3 className={cn(
+                      "font-bold tracking-tight flex items-center gap-2",
+                      isWinter ? "winter-heading-outline text-xl md:text-2xl" : "text-base md:text-lg text-slate-900"
+                    )}>
+                      <Eye size={20} className={isWinter ? "text-[#1672b8]" : "text-cyan-600"} />
                       Pengaturan Mode Vision
                     </h3>
-                    <p className="text-xs text-slate-500 mt-0.5">Tentukan apakah mode pemrosesan visual aktif atau nonaktif</p>
+                    <p className={cn("text-xs mt-1", isWinter ? "text-[#2c5c82] font-medium" : "text-slate-500")}>Tentukan apakah mode pemrosesan visual aktif atau nonaktif</p>
                   </div>
                   <button 
                     onClick={() => setIsVisionSelectorOpen(false)}
-                    className="text-xs font-semibold text-slate-700 hover:text-slate-900 bg-slate-100 border border-slate-200 hover:bg-slate-200 px-3 py-1.5 rounded-full transition-all cursor-pointer"
+                    className={cn(
+                      "text-xs font-semibold px-3 py-1.5 rounded-full transition-all cursor-pointer",
+                      isWinter ? "winter-pill-btn" : "text-slate-700 hover:text-slate-900 bg-slate-100 border border-slate-200 hover:bg-slate-200"
+                    )}
                   >
                     Tutup
                   </button>
                 </div>
+                {isWinter && <div className="winter-icicle-hr mb-5" aria-hidden="true" />}
                 
-                <div className="flex flex-col gap-3 md:gap-4">
+                <div className="flex flex-col gap-4 md:gap-5 pt-1">
                   {/* Option: Aktifkan Vision */}
                   <button 
                     onClick={handleEnableVision}
-                    className={`flex flex-col text-left p-4 md:p-5 rounded-2xl border transition-all cursor-pointer relative ${
-                      isVisionActive 
-                        ? 'bg-cyan-50 border-2 border-cyan-500 shadow-sm' 
-                        : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50'
-                    }`}
+                    className={cn(
+                      "flex flex-col text-left p-4 md:p-5 rounded-2xl border transition-all cursor-pointer relative",
+                      isWinter
+                        ? isVisionActive
+                          ? "winter-snow-card winter-snow-card-sel"
+                          : "winter-snow-card"
+                        : isVisionActive 
+                          ? 'bg-cyan-50 border-2 border-cyan-500 shadow-sm' 
+                          : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50'
+                    )}
                   >
                     <div className="flex items-center justify-between mb-2">
                       <div className="flex items-center gap-3">
-                        <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${isVisionActive ? 'bg-cyan-600 text-white' : 'bg-slate-100 text-slate-600'}`}>
+                        <div className={cn(
+                          "w-9 h-9 rounded-xl flex items-center justify-center shrink-0",
+                          isWinter
+                            ? isVisionActive ? "winter-ico-tile-active" : "winter-ico-tile"
+                            : isVisionActive ? 'bg-cyan-600 text-white' : 'bg-slate-100 text-slate-600'
+                        )}>
                           <Eye size={18} />
                         </div>
                         <div>
-                          <h4 className="font-bold text-slate-900 text-sm md:text-base flex items-center gap-2">
+                          <h4 className={cn("font-bold text-sm md:text-base flex items-center gap-2 flex-wrap", isWinter ? "winter-subheading" : "text-slate-900")}>
                             Aktifkan Vision (Bluefox Pro)
                             {isVisionActive && (
-                              <span className="text-[11px] font-semibold bg-cyan-100 text-cyan-800 border border-cyan-300 px-2 py-0.5 rounded-full">
+                              <span className={cn(
+                                "text-[11px] font-semibold px-2 py-0.5 rounded-full border",
+                                isWinter ? "winter-pill-btn" : "bg-cyan-100 text-cyan-800 border-cyan-300"
+                              )}>
                                 Sedang Digunakan
                               </span>
                             )}
                           </h4>
-                          <span className="text-[10px] text-cyan-600 font-mono font-medium">model: agnes-3.0-flash (tanpa fallback)</span>
+                          <span className={cn("text-[10px] font-mono font-medium", isWinter ? "text-[#1672b8]" : "text-cyan-600")}>model: agnes-3.0-flash (tanpa fallback)</span>
                         </div>
                       </div>
                       {isVisionActive && (
-                        <div className="w-6 h-6 rounded-full bg-cyan-600 text-white flex items-center justify-center">
+                        <div className={cn(
+                          "w-6 h-6 rounded-full flex items-center justify-center shrink-0",
+                          isWinter ? "winter-ico-tile-active" : "bg-cyan-600 text-white"
+                        )}>
                           <Check size={14} className="stroke-[3]" />
                         </div>
                       )}
                     </div>
-                    <p className="text-xs text-slate-600 leading-relaxed pl-12">
-                      Mengaktifkan kemampuan analisis visual. Sistem akan otomatis memanggil dan mengunci model ke <strong className="text-cyan-700">Bluefox Pro (agnes-3.0-flash)</strong> dengan format multimodal Vision resmi Agnes 3.0 Flash.
+                    <p className={cn("text-xs leading-relaxed pl-12", isWinter ? "text-[#2c5c82]" : "text-slate-600")}>
+                      Mengaktifkan kemampuan analisis visual. Sistem akan otomatis memanggil dan mengunci model ke <strong className={isWinter ? "text-[#124875]" : "text-cyan-700"}>Bluefox Pro (agnes-3.0-flash)</strong> dengan format multimodal Vision resmi Agnes 3.0 Flash.
                     </p>
                   </button>
 
                   {/* Option: No Vision */}
                   <button 
                     onClick={handleDisableVision}
-                    className={`flex flex-col text-left p-4 md:p-5 rounded-2xl border transition-all cursor-pointer relative ${
-                      !isVisionActive 
-                        ? 'bg-blue-50 border-2 border-blue-600 shadow-sm' 
-                        : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50'
-                    }`}
+                    className={cn(
+                      "flex flex-col text-left p-4 md:p-5 rounded-2xl border transition-all cursor-pointer relative",
+                      isWinter
+                        ? !isVisionActive
+                          ? "winter-snow-card winter-snow-card-sel"
+                          : "winter-snow-card"
+                        : !isVisionActive 
+                          ? 'bg-blue-50 border-2 border-blue-600 shadow-sm' 
+                          : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50'
+                    )}
                   >
                     <div className="flex items-center justify-between mb-2">
                       <div className="flex items-center gap-3">
-                        <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${!isVisionActive ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'}`}>
+                        <div className={cn(
+                          "w-9 h-9 rounded-xl flex items-center justify-center shrink-0",
+                          isWinter
+                            ? !isVisionActive ? "winter-ico-tile-active" : "winter-ico-tile"
+                            : !isVisionActive ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'
+                        )}>
                           <EyeOff size={18} />
                         </div>
                         <div>
-                          <h4 className="font-bold text-slate-900 text-sm md:text-base flex items-center gap-2">
+                          <h4 className={cn("font-bold text-sm md:text-base flex items-center gap-2 flex-wrap", isWinter ? "winter-subheading" : "text-slate-900")}>
                             No Vision
                             {!isVisionActive && (
-                              <span className="text-[11px] font-semibold bg-blue-100 text-blue-800 border border-blue-300 px-2 py-0.5 rounded-full">
+                              <span className={cn(
+                                "text-[11px] font-semibold px-2 py-0.5 rounded-full border",
+                                isWinter ? "winter-pill-btn" : "bg-blue-100 text-blue-800 border-blue-300"
+                              )}>
                                 Standar Teks
                               </span>
                             )}
                           </h4>
-                          <span className="text-[10px] text-slate-400 font-mono">Bebas memilih model</span>
+                          <span className={cn("text-[10px] font-mono", isWinter ? "text-[#477399]" : "text-slate-400")}>Bebas memilih model</span>
                         </div>
                       </div>
                       {!isVisionActive && (
-                        <div className="w-6 h-6 rounded-full bg-blue-600 text-white flex items-center justify-center">
+                        <div className={cn(
+                          "w-6 h-6 rounded-full flex items-center justify-center shrink-0",
+                          isWinter ? "winter-ico-tile-active" : "bg-blue-600 text-white"
+                        )}>
                           <Check size={14} className="stroke-[3]" />
                         </div>
                       )}
                     </div>
-                    <p className="text-xs text-slate-500 leading-relaxed pl-12">
+                    <p className={cn("text-xs leading-relaxed pl-12", isWinter ? "text-[#2c5c82]" : "text-slate-500")}>
                       Mode percakapan standar tanpa analisis visual khusus. Anda bebas memilih model apa saja (Tmpa ai v2, Tmpa ai v1, atau Dilo).
                     </p>
                   </button>
@@ -5981,18 +6172,33 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
               animate={{ y: 0 }}
               exit={{ y: "100%" }}
               transition={{ type: "spring", damping: 25, stiffness: 200 }}
-              className="relative w-full max-h-[85vh] md:max-h-[72vh] bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 shadow-2xl z-40 overflow-y-auto rounded-t-3xl text-slate-900 dark:text-slate-100"
+              className={cn(
+                "relative w-full max-h-[85vh] md:max-h-[72vh] border-t shadow-2xl z-40 overflow-y-auto rounded-t-3xl",
+                isWinter ? "winter-modal-sheet" : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100"
+              )}
             >
-              <div className="max-w-3xl mx-auto px-4 md:px-8 py-6 md:py-8">
+              {isWinter && <WinterOverlaySnow showDrift={true} count={20} />}
+              <div className="relative z-10 max-w-3xl mx-auto px-4 md:px-8 py-6 md:py-8">
                 {/* Header */}
-                <div className="flex items-center justify-between mb-6 pb-4 border-b border-slate-200 dark:border-slate-800">
+                <div className={cn(
+                  "flex items-center justify-between",
+                  isWinter ? "mb-1 pb-2" : "mb-6 pb-4 border-b border-slate-200 dark:border-slate-800"
+                )}>
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-2xl bg-purple-100 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400 flex items-center justify-center border border-purple-200 dark:border-purple-800">
+                    <div className={cn(
+                      "w-10 h-10 rounded-2xl flex items-center justify-center border",
+                      isWinter
+                        ? "winter-ico-tile-head-purple"
+                        : "bg-purple-100 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400 border-purple-200 dark:border-purple-800"
+                    )}>
                       <SlidersHorizontal size={20} />
                     </div>
                     <div>
-                      <h3 className="text-base md:text-lg font-bold text-slate-900 dark:text-slate-100 tracking-tight">Smart Select</h3>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      <h3 className={cn(
+                        "font-bold tracking-tight",
+                        isWinter ? "winter-heading-outline text-xl md:text-2xl" : "text-base md:text-lg text-slate-900 dark:text-slate-100"
+                      )}>Smart Select</h3>
+                      <p className={cn("text-xs mt-0.5", isWinter ? "text-[#2c5c82] font-medium" : "text-slate-500 dark:text-slate-400")}>
                         {selectedModel === 'glm-4.7-flash'
                           ? 'Bluefox Dilo (GLM 4.7)'
                           : selectedModel === 'agnes-2.5-flash'
@@ -6007,28 +6213,47 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                         setIsSmartSelectOpen(false);
                         setIsModelSelectorOpen(true);
                       }}
-                      className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-700 bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 hover:bg-blue-100 dark:hover:bg-blue-900/60 px-3 py-1.5 rounded-full transition-all cursor-pointer"
+                      className={cn(
+                        "text-xs font-semibold px-3 py-1.5 rounded-full transition-all cursor-pointer",
+                        isWinter
+                          ? "winter-pill-btn"
+                          : "text-blue-600 dark:text-blue-400 hover:text-blue-700 bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 hover:bg-blue-100 dark:hover:bg-blue-900/60"
+                      )}
                     >
                       Pilih Model
                     </button>
                     <button 
                       onClick={() => setIsSmartSelectOpen(false)}
-                      className="text-xs font-semibold text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700 px-3.5 py-1.5 rounded-full transition-all cursor-pointer"
+                      className={cn(
+                        "text-xs font-semibold px-3.5 py-1.5 rounded-full transition-all cursor-pointer",
+                        isWinter
+                          ? "winter-pill-btn"
+                          : "text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700"
+                      )}
                     >
                       Tutup
                     </button>
                   </div>
                 </div>
+                {isWinter && <div className="winter-icicle-hr mb-5" aria-hidden="true" />}
 
                 {/* 1. JIKA MODEL GLM 4.7 FLASH: Effort TERKUNCI di AUTO */}
                 {selectedModel === 'glm-4.7-flash' ? (
-                  <div className="p-5 rounded-2xl bg-sky-50/70 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 text-slate-800 dark:text-slate-200">
+                  <div className={cn(
+                    "p-5 rounded-2xl border",
+                    isWinter
+                      ? "winter-snow-card"
+                      : "bg-sky-50/70 dark:bg-sky-950/40 border-sky-200 dark:border-sky-800 text-slate-800 dark:text-slate-200"
+                  )}>
                     <div className="flex items-center justify-between gap-3 flex-wrap">
                       <div className="flex items-center gap-3">
-                        <div className="w-9 h-9 rounded-xl bg-sky-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                        <div className={cn(
+                          "w-9 h-9 rounded-xl flex items-center justify-center shrink-0 shadow-xs",
+                          isWinter ? "winter-ico-tile-active" : "bg-sky-600 text-white"
+                        )}>
                           <Lock size={18} />
                         </div>
-                        <h4 className="font-bold text-sm md:text-base text-sky-950 dark:text-sky-200">
+                        <h4 className={cn("font-bold text-sm md:text-base", isWinter ? "winter-subheading" : "text-sky-950 dark:text-sky-200")}>
                           Auto
                         </h4>
                       </div>
@@ -6036,14 +6261,20 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                         <button
                           type="button"
                           onClick={() => handleSelectModel('agnes-2.5-flash')}
-                          className="text-xs font-semibold px-3 py-1.5 rounded-xl bg-blue-600 text-white hover:bg-blue-700 transition-all cursor-pointer shadow-xs"
+                          className={cn(
+                            "text-xs font-semibold px-3 py-1.5 rounded-xl transition-all cursor-pointer shadow-xs",
+                            isWinter ? "winter-pill-btn" : "bg-blue-600 text-white hover:bg-blue-700"
+                          )}
                         >
                           Bluefox Standard
                         </button>
                         <button
                           type="button"
                           onClick={() => handleSelectModel('agnes-3.0-flash')}
-                          className="text-xs font-semibold px-3 py-1.5 rounded-xl bg-purple-600 text-white hover:bg-purple-700 transition-all cursor-pointer shadow-xs"
+                          className={cn(
+                            "text-xs font-semibold px-3 py-1.5 rounded-xl transition-all cursor-pointer shadow-xs",
+                            isWinter ? "winter-pill-purple" : "bg-purple-600 text-white hover:bg-purple-700"
+                          )}
                         >
                           Bluefox Pro
                         </button>
@@ -6074,21 +6305,32 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                     return (
                       <>
                         {/* Effort Bar (Level badge ditampilkan di bar saat user mengatur effort) */}
-                        <div className="mb-5 p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                        <div className={cn(
+                          "mb-6 p-5 rounded-2xl border",
+                          isWinter
+                            ? "winter-snow-card"
+                            : "bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700"
+                        )}>
                           <div className="flex items-center justify-between mb-2">
-                            <span className="text-xs font-bold text-purple-700 dark:text-purple-300 uppercase tracking-wider flex items-center gap-1.5">
-                              <Sliders size={13} className="text-purple-600 dark:text-purple-400" />
+                            <span className={cn(
+                              "text-xs font-bold uppercase tracking-wider flex items-center gap-1.5",
+                              isWinter ? "text-[#6d16ad]" : "text-purple-700 dark:text-purple-300"
+                            )}>
+                              <Sliders size={13} className={isWinter ? "text-[#6d16ad]" : "text-purple-600 dark:text-purple-400"} />
                               Level {currentEffort.toUpperCase()}
                             </span>
                             <div className="flex items-center gap-2">
                               <button
                                 type="button"
                                 onClick={() => setSmartSelectLevel('auto')}
-                                className={`text-[11px] font-semibold px-2.5 py-1 rounded-full transition-all cursor-pointer border ${
-                                  smartSelectLevel === 'auto'
-                                    ? 'bg-purple-600 text-white border-purple-700 shadow-xs'
-                                    : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-600 hover:bg-slate-100'
-                                }`}
+                                className={cn(
+                                  "text-[11px] font-semibold px-2.5 py-1 rounded-full transition-all cursor-pointer border",
+                                  isWinter
+                                    ? smartSelectLevel === 'auto' ? "winter-pill-purple" : "winter-pill-btn"
+                                    : smartSelectLevel === 'auto'
+                                      ? 'bg-purple-600 text-white border-purple-700 shadow-xs'
+                                      : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-600 hover:bg-slate-100'
+                                )}
                               >
                                 Auto
                               </button>
@@ -6098,9 +6340,15 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                           {/* Slider Track with Custom Progress Bar */}
                           <div className="relative pt-6 pb-2 px-1">
                             {/* Background Track */}
-                            <div className="w-full h-3 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden relative">
+                            <div className={cn(
+                              "w-full h-3 rounded-full overflow-hidden relative",
+                              isWinter ? "winter-slider-track" : "bg-slate-200 dark:bg-slate-700"
+                            )}>
                               <div 
-                                className={`h-full bg-gradient-to-r ${activeColorClass} transition-all duration-300 rounded-full`}
+                                className={cn(
+                                  "h-full transition-all duration-300 rounded-full",
+                                  isWinter ? "winter-slider-fill" : `bg-gradient-to-r ${activeColorClass}`
+                                )}
                                 style={{ width: `${progressPercentage}%` }}
                               />
                             </div>
@@ -6135,18 +6383,28 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                                       isCurrent ? 'scale-105 font-bold' : 'opacity-70 hover:opacity-100'
                                     }`}
                                   >
-                                    <span className={`w-3.5 h-3.5 rounded-full mb-1 border-2 transition-all flex items-center justify-center ${
-                                      isCurrent 
-                                        ? 'bg-purple-600 border-white ring-2 ring-purple-400 scale-125' 
-                                        : isPassed 
-                                        ? 'bg-blue-600 border-white' 
-                                        : 'bg-slate-300 dark:bg-slate-600 border-white dark:border-slate-800'
-                                    }`} />
-                                    <span className={`text-[11px] uppercase font-bold ${
-                                      isCurrent 
-                                        ? 'text-purple-700 dark:text-purple-300' 
-                                        : 'text-slate-600 dark:text-slate-400'
-                                    }`}>
+                                    <span className={cn(
+                                      "w-3.5 h-3.5 rounded-full mb-1 border-2 transition-all flex items-center justify-center",
+                                      isWinter
+                                        ? isCurrent
+                                          ? "bg-[#9810fa] border-white ring-2 ring-[#9ad6ff] shadow-[0_0_10px_#8fd0ff] scale-125"
+                                          : isPassed
+                                          ? "bg-[#165dfc] border-white shadow-[0_0_8px_#7cc8ff]"
+                                          : "bg-[#d8eeff] border-white"
+                                        : isCurrent 
+                                          ? 'bg-purple-600 border-white ring-2 ring-purple-400 scale-125' 
+                                          : isPassed 
+                                          ? 'bg-blue-600 border-white' 
+                                          : 'bg-slate-300 dark:bg-slate-600 border-white dark:border-slate-800'
+                                    )} />
+                                    <span className={cn(
+                                      "text-[11px] uppercase font-bold",
+                                      isWinter
+                                        ? isCurrent ? "text-[#6d16ad]" : "text-[#2c5c82]"
+                                        : isCurrent 
+                                          ? 'text-purple-700 dark:text-purple-300' 
+                                          : 'text-slate-600 dark:text-slate-400'
+                                    )}>
                                       {stepKey}
                                     </span>
                                   </button>
@@ -6157,25 +6415,36 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                         </div>
 
                         {/* Kartu Pilihan Effort Bersih */}
-                        <div className={`grid grid-cols-2 ${isAgnes25 ? 'md:grid-cols-3' : 'md:grid-cols-4'} gap-3`}>
+                        <div className={`grid grid-cols-2 ${isAgnes25 ? 'md:grid-cols-3' : 'md:grid-cols-4'} gap-3.5 pt-1`}>
                           {/* Low */}
                           <button 
                             type="button"
                             onClick={() => setSmartSelectLevel('low')}
-                            className={`flex items-center justify-between p-3.5 rounded-2xl border transition-all cursor-pointer ${
-                              smartSelectLevel === 'low' 
-                                ? 'bg-sky-50/90 dark:bg-sky-950/60 border-2 border-sky-600 shadow-sm' 
-                                : 'bg-white dark:bg-slate-850 border-slate-200 dark:border-slate-800 hover:border-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
-                            }`}
+                            className={cn(
+                              "flex items-center justify-between p-3.5 rounded-2xl border transition-all cursor-pointer",
+                              isWinter
+                                ? smartSelectLevel === 'low' ? "winter-snow-card winter-snow-card-purple" : "winter-snow-card"
+                                : smartSelectLevel === 'low' 
+                                  ? 'bg-sky-50/90 dark:bg-sky-950/60 border-2 border-sky-600 shadow-sm' 
+                                  : 'bg-white dark:bg-slate-850 border-slate-200 dark:border-slate-800 hover:border-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                            )}
                           >
                             <div className="flex items-center gap-2.5">
-                              <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${smartSelectLevel === 'low' ? 'bg-sky-600 text-white' : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'}`}>
+                              <div className={cn(
+                                "w-8 h-8 rounded-xl flex items-center justify-center shrink-0",
+                                isWinter
+                                  ? smartSelectLevel === 'low' ? "winter-ico-tile-purple" : "winter-ico-tile"
+                                  : smartSelectLevel === 'low' ? 'bg-sky-600 text-white' : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                              )}>
                                 <Sparkles size={16} />
                               </div>
-                              <h4 className="font-bold text-slate-900 dark:text-slate-100 text-sm">Low</h4>
+                              <h4 className={cn("font-bold text-sm", isWinter ? "winter-subheading" : "text-slate-900 dark:text-slate-100")}>Low</h4>
                             </div>
                             {smartSelectLevel === 'low' && (
-                              <div className="w-5 h-5 rounded-full bg-sky-600 text-white flex items-center justify-center shrink-0">
+                              <div className={cn(
+                                "w-5 h-5 rounded-full flex items-center justify-center shrink-0",
+                                isWinter ? "winter-ico-tile-purple" : "bg-sky-600 text-white"
+                              )}>
                                 <Check size={12} className="stroke-[3]" />
                               </div>
                             )}
@@ -6185,20 +6454,31 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                           <button 
                             type="button"
                             onClick={() => setSmartSelectLevel('medium')}
-                            className={`flex items-center justify-between p-3.5 rounded-2xl border transition-all cursor-pointer ${
-                              smartSelectLevel === 'medium' || (smartSelectLevel === 'auto' && isAgnes25)
-                                ? 'bg-blue-50/90 dark:bg-blue-950/60 border-2 border-blue-600 shadow-sm' 
-                                : 'bg-white dark:bg-slate-850 border-slate-200 dark:border-slate-800 hover:border-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
-                            }`}
+                            className={cn(
+                              "flex items-center justify-between p-3.5 rounded-2xl border transition-all cursor-pointer",
+                              isWinter
+                                ? (smartSelectLevel === 'medium' || (smartSelectLevel === 'auto' && isAgnes25)) ? "winter-snow-card winter-snow-card-purple" : "winter-snow-card"
+                                : smartSelectLevel === 'medium' || (smartSelectLevel === 'auto' && isAgnes25)
+                                  ? 'bg-blue-50/90 dark:bg-blue-950/60 border-2 border-blue-600 shadow-sm' 
+                                  : 'bg-white dark:bg-slate-850 border-slate-200 dark:border-slate-800 hover:border-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                            )}
                           >
                             <div className="flex items-center gap-2.5">
-                              <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${(smartSelectLevel === 'medium' || (smartSelectLevel === 'auto' && isAgnes25)) ? 'bg-blue-600 text-white' : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'}`}>
+                              <div className={cn(
+                                "w-8 h-8 rounded-xl flex items-center justify-center shrink-0",
+                                isWinter
+                                  ? (smartSelectLevel === 'medium' || (smartSelectLevel === 'auto' && isAgnes25)) ? "winter-ico-tile-purple" : "winter-ico-tile"
+                                  : (smartSelectLevel === 'medium' || (smartSelectLevel === 'auto' && isAgnes25)) ? 'bg-blue-600 text-white' : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                              )}>
                                 <Cpu size={16} />
                               </div>
-                              <h4 className="font-bold text-slate-900 dark:text-slate-100 text-sm">Medium</h4>
+                              <h4 className={cn("font-bold text-sm", isWinter ? "winter-subheading" : "text-slate-900 dark:text-slate-100")}>Medium</h4>
                             </div>
                             {(smartSelectLevel === 'medium' || (smartSelectLevel === 'auto' && isAgnes25)) && (
-                              <div className="w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center shrink-0">
+                              <div className={cn(
+                                "w-5 h-5 rounded-full flex items-center justify-center shrink-0",
+                                isWinter ? "winter-ico-tile-purple" : "bg-blue-600 text-white"
+                              )}>
                                 <Check size={12} className="stroke-[3]" />
                               </div>
                             )}
@@ -6208,20 +6488,31 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                           <button 
                             type="button"
                             onClick={() => setSmartSelectLevel('high')}
-                            className={`flex items-center justify-between p-3.5 rounded-2xl border transition-all cursor-pointer ${
-                              smartSelectLevel === 'high' || (smartSelectLevel === 'auto' && !isAgnes25)
-                                ? 'bg-purple-50/90 dark:bg-purple-950/60 border-2 border-purple-600 shadow-sm' 
-                                : 'bg-white dark:bg-slate-850 border-slate-200 dark:border-slate-800 hover:border-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
-                            }`}
+                            className={cn(
+                              "flex items-center justify-between p-3.5 rounded-2xl border transition-all cursor-pointer",
+                              isWinter
+                                ? (smartSelectLevel === 'high' || (smartSelectLevel === 'auto' && !isAgnes25)) ? "winter-snow-card winter-snow-card-purple" : "winter-snow-card"
+                                : smartSelectLevel === 'high' || (smartSelectLevel === 'auto' && !isAgnes25)
+                                  ? 'bg-purple-50/90 dark:bg-purple-950/60 border-2 border-purple-600 shadow-sm' 
+                                  : 'bg-white dark:bg-slate-850 border-slate-200 dark:border-slate-800 hover:border-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                            )}
                           >
                             <div className="flex items-center gap-2.5">
-                              <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${(smartSelectLevel === 'high' || (smartSelectLevel === 'auto' && !isAgnes25)) ? 'bg-purple-600 text-white' : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'}`}>
+                              <div className={cn(
+                                "w-8 h-8 rounded-xl flex items-center justify-center shrink-0",
+                                isWinter
+                                  ? (smartSelectLevel === 'high' || (smartSelectLevel === 'auto' && !isAgnes25)) ? "winter-ico-tile-purple" : "winter-ico-tile"
+                                  : (smartSelectLevel === 'high' || (smartSelectLevel === 'auto' && !isAgnes25)) ? 'bg-purple-600 text-white' : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                              )}>
                                 <Brain size={16} />
                               </div>
-                              <h4 className="font-bold text-slate-900 dark:text-slate-100 text-sm">High</h4>
+                              <h4 className={cn("font-bold text-sm", isWinter ? "winter-subheading" : "text-slate-900 dark:text-slate-100")}>High</h4>
                             </div>
                             {(smartSelectLevel === 'high' || (smartSelectLevel === 'auto' && !isAgnes25)) && (
-                              <div className="w-5 h-5 rounded-full bg-purple-600 text-white flex items-center justify-center shrink-0">
+                              <div className={cn(
+                                "w-5 h-5 rounded-full flex items-center justify-center shrink-0",
+                                isWinter ? "winter-ico-tile-purple" : "bg-purple-600 text-white"
+                              )}>
                                 <Check size={12} className="stroke-[3]" />
                               </div>
                             )}
@@ -6232,20 +6523,31 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                             <button 
                               type="button"
                               onClick={() => setSmartSelectLevel('max')}
-                              className={`flex items-center justify-between p-3.5 rounded-2xl border transition-all cursor-pointer ${
-                                smartSelectLevel === 'max' 
-                                  ? 'bg-fuchsia-50/90 dark:bg-fuchsia-950/60 border-2 border-fuchsia-600 shadow-sm' 
-                                  : 'bg-white dark:bg-slate-850 border-slate-200 dark:border-slate-800 hover:border-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
-                              }`}
+                              className={cn(
+                                "flex items-center justify-between p-3.5 rounded-2xl border transition-all cursor-pointer",
+                                isWinter
+                                  ? smartSelectLevel === 'max' ? "winter-snow-card winter-snow-card-purple" : "winter-snow-card"
+                                  : smartSelectLevel === 'max' 
+                                    ? 'bg-fuchsia-50/90 dark:bg-fuchsia-950/60 border-2 border-fuchsia-600 shadow-sm' 
+                                    : 'bg-white dark:bg-slate-850 border-slate-200 dark:border-slate-800 hover:border-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                              )}
                             >
                               <div className="flex items-center gap-2.5">
-                                <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${smartSelectLevel === 'max' ? 'bg-fuchsia-600 text-white' : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'}`}>
+                                <div className={cn(
+                                  "w-8 h-8 rounded-xl flex items-center justify-center shrink-0",
+                                  isWinter
+                                    ? smartSelectLevel === 'max' ? "winter-ico-tile-purple" : "winter-ico-tile"
+                                    : smartSelectLevel === 'max' ? 'bg-fuchsia-600 text-white' : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                                )}>
                                   <Zap size={16} />
                                 </div>
-                                <h4 className="font-bold text-slate-900 dark:text-slate-100 text-sm">Max</h4>
+                                <h4 className={cn("font-bold text-sm", isWinter ? "winter-subheading" : "text-slate-900 dark:text-slate-100")}>Max</h4>
                               </div>
                               {smartSelectLevel === 'max' && (
-                                <div className="w-5 h-5 rounded-full bg-fuchsia-600 text-white flex items-center justify-center shrink-0">
+                                <div className={cn(
+                                  "w-5 h-5 rounded-full flex items-center justify-center shrink-0",
+                                  isWinter ? "winter-ico-tile-purple" : "bg-fuchsia-600 text-white"
+                                )}>
                                   <Check size={12} className="stroke-[3]" />
                                 </div>
                               )}

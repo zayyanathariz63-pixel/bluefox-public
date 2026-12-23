@@ -2157,11 +2157,11 @@ export function ChatInput({
           onPointerDown={() => iceAnimRef.current?.notifyActivity()}
           onKeyDown={() => iceAnimRef.current?.notifyActivity()}
           className={cn(
-            "relative z-10 flex flex-col rounded-2xl transition-all shadow-sm overflow-hidden",
+            "relative z-10 flex flex-col rounded-2xl transition-all shadow-sm",
             isBlueRilis 
               ? "backdrop-blur-xl bg-slate-900/65 border border-blue-400/35 text-white shadow-[0_8px_32px_rgba(30,58,138,0.3)] focus-within:border-blue-400 focus-within:ring-2 focus-within:ring-blue-500/30" 
               : isWinter
-                ? "winter-frost-card border border-[#73b4da] text-[#103247] shadow-[inset_0_0_20px_rgba(80,170,225,0.25),0_4px_14px_rgba(75,160,210,0.18)] focus-within:border-[#5ea8d4] focus-within:ring-2 focus-within:ring-[#7ab8da]/35"
+                ? "winter-box text-[#103247] focus-within:ring-2 focus-within:ring-[#7fd0ff]/60"
                 : "bg-white border border-slate-300 focus-within:border-blue-600 focus-within:ring-2 focus-within:ring-blue-100"
           )}
         >
@@ -2243,8 +2243,8 @@ export function ChatInput({
                           : "text-slate-400 hover:text-white hover:bg-slate-800/60")
                       : isWinter
                         ? (isPopupOpen || activeConnectors.length > 0 || attachedMediaList.length > 0
-                            ? "text-[#17577c] bg-[#cfeafa] border border-[#5ea8d4] shadow-xs"
-                            : "text-[#285a78] hover:text-[#0f3247] hover:bg-[#d8effb]")
+                            ? "winter-act-btn shadow-xs"
+                            : "winter-link-icon hover:bg-white/60")
                         : (isPopupOpen || activeConnectors.length > 0 || attachedMediaList.length > 0
                             ? "text-blue-600 bg-blue-50 hover:bg-blue-100 border border-blue-200 shadow-xs"
                             : "text-slate-500 hover:text-slate-900 hover:bg-slate-100")
@@ -2422,7 +2422,7 @@ export function ChatInput({
                       : (isBlueRilis
                           ? "bg-slate-800/60 backdrop-blur-md border border-blue-400/20 text-slate-300 hover:text-white hover:bg-slate-700/60 cursor-pointer"
                           : isWinter
-                            ? "bg-[#dff2fc] border border-[#8cc4e4] text-[#17577c] hover:text-[#0f3247] hover:bg-[#cde8fa] cursor-pointer"
+                            ? "winter-act-btn cursor-pointer"
                             : "bg-slate-100 text-slate-600 hover:text-slate-900 cursor-pointer hover:bg-slate-200")
                   )}
                   title={lang === 'id' ? "Bicara (Input Suara)" : "Voice input"}
@@ -2442,13 +2442,13 @@ export function ChatInput({
                         : (isBlueRilis
                             ? "bg-white/95 hover:bg-white text-black border border-white/40 cursor-pointer shadow-xs"
                             : isWinter
-                              ? "bg-[#17577c] hover:bg-[#124868] text-white border border-[#5ea8d4] cursor-pointer shadow-2xs"
+                              ? "winter-act-btn cursor-pointer"
                               : "bg-slate-100 hover:bg-slate-200 text-black border border-slate-200/80 cursor-pointer shadow-2xs")
                     )}
                     title={lang === 'id' ? "Bluefox Live (Percakapan Suara Real-Time)" : "Bluefox Live (Real-Time Voice)"}
                     aria-label="Buka Bluefox Live"
                   >
-                    <AudioLines className={cn("w-4 h-4 sm:w-[18px] sm:h-[18px]", isWinter ? "text-white" : "text-black")} />
+                    <AudioLines className={cn("w-4 h-4 sm:w-[18px] sm:h-[18px]", isWinter ? "text-[#1672b8]" : "text-black")} />
                   </button>
                 )}
               </div>
@@ -2556,10 +2556,14 @@ export function ChatInput({
                   (input.trim() || attachedMediaList.length > 0) && !disabled
                     ? (isBlueRilis 
                         ? "backdrop-blur-md bg-blue-600/70 hover:bg-blue-500/80 text-white border border-blue-400/40 shadow-[0_0_15px_rgba(59,130,246,0.45)] cursor-pointer" 
-                        : "bg-blue-600 text-white hover:bg-blue-700 cursor-pointer shadow-sm shadow-blue-600/20")
+                        : isWinter
+                          ? "winter-act-btn cursor-pointer"
+                          : "bg-blue-600 text-white hover:bg-blue-700 cursor-pointer shadow-sm shadow-blue-600/20")
                     : (isBlueRilis 
                         ? "bg-slate-800/40 backdrop-blur-md border border-slate-700/40 text-slate-500 cursor-not-allowed" 
-                        : "bg-slate-100 text-slate-400 cursor-not-allowed")
+                        : isWinter
+                          ? "winter-act-btn opacity-70 !text-[#94a3b8] cursor-not-allowed"
+                          : "bg-slate-100 text-slate-400 cursor-not-allowed")
                 )}
               >
                 <Send className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
@@ -2595,7 +2599,10 @@ export function ChatInput({
         />
       </form>
       </div>
-      <div className="text-center mt-2 text-xs text-slate-400 font-medium">
+      <div className={cn(
+        "text-center text-xs font-medium",
+        isWinter ? "winter-footer-note mt-6" : "text-slate-400 mt-2"
+      )}>
         Bluefox dapat membuat kesalahan. Pertimbangkan untuk memverifikasi informasi penting.
       </div>
     </div>

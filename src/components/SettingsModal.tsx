@@ -62,6 +62,7 @@ import {
   getSavedBluefoxLiveLlmModel,
   saveBluefoxLiveConfig,
 } from '../lib/bluefoxLiveConfig';
+import { WinterHomeScene } from './WinterHomeScene';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -460,16 +461,20 @@ export function SettingsModal({
           exit={{ opacity: 0, scale: 0.98 }}
           transition={{ duration: 0.25, ease: "easeOut" }}
           className={cn(
-            "fixed inset-0 z-50 flex flex-col font-sans overflow-hidden app-clean-grid",
-            isWinter ? "bg-[#eefaff] text-[#103247] winter-frost-backdrop" : "bg-white text-slate-900"
+            "fixed inset-0 z-50 flex flex-col font-sans overflow-hidden",
+            isWinter ? "winter-settings-root" : "bg-white text-slate-900 app-clean-grid"
           )}
         >
+          {isWinter && <WinterHomeScene />}
           {/* Main List Menu View */}
           {currentView === 'menu' && (
-            <div className="flex-1 overflow-y-auto w-full">
-              <div className="w-full px-4 sm:px-6 md:px-8 pt-3 pb-8 max-w-2xl mx-auto">
+            <div className={cn("relative z-10 flex-1 overflow-y-auto w-full")}>
+              <div className={cn(
+                "w-full sticky top-0 z-20 px-4 sm:px-6 md:px-8 py-3",
+                isWinter ? "winter-settings-header" : "max-w-2xl mx-auto"
+              )}>
                 {/* Top Header Row */}
-                <div className="flex items-center justify-between mb-4">
+                <div className={cn("flex items-center justify-between", isWinter && "max-w-2xl mx-auto")}>
                   <button 
                     onClick={onClose} 
                     className="w-10 h-10 -ml-2 rounded-full flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
@@ -483,9 +488,10 @@ export function SettingsModal({
                   </h1>
                   <div className="w-10" aria-hidden="true" />
                 </div>
-
+              </div>
+              <div className="w-full px-4 sm:px-6 md:px-8 pt-6 pb-10 max-w-2xl mx-auto">
                 {/* Settings Rows */}
-                <div className="space-y-1.5">
+                <div className={cn("space-y-1.5", isWinter && "winter-settings-menu-list space-y-3")}>
                   {/* 0. Session Pass GTB (Admin & Co-admin) */}
                   {canAccessSessionPass && (
                     <button
@@ -884,15 +890,21 @@ export function SettingsModal({
           {/* Subview Content */}
           {currentView !== 'menu' && currentView !== 'connected_apps' && currentView !== 'integrations' && currentView !== 'remote_control' && (
             <div className={cn(
-              "flex-1 overflow-y-auto flex flex-col w-full h-full",
-              isBlueRilis ? "bg-[#070b14]/90 text-slate-100" : "bg-slate-50 text-slate-900"
+              "relative z-10 flex-1 overflow-y-auto flex flex-col w-full h-full",
+              isBlueRilis
+                ? "bg-[#070b14]/90 text-slate-100"
+                : isWinter
+                  ? "winter-settings-subview text-[#0f3a63]"
+                  : "bg-slate-50 text-slate-900"
             )}>
               {/* Header inside sub-screen */}
               <div className={cn(
-                "border-b py-4 px-4 sm:px-6 sticky top-0 z-10 flex items-center shadow-xs backdrop-blur-md",
+                "border-b py-4 px-4 sm:px-6 sticky top-0 z-20 flex items-center shadow-xs backdrop-blur-md",
                 isBlueRilis 
                   ? "border-blue-500/20 bg-[#090f1d]/90 text-white" 
-                  : "border-slate-200 bg-white/95 text-slate-900"
+                  : isWinter
+                    ? "winter-settings-header"
+                    : "border-slate-200 bg-white/95 text-slate-900"
               )}>
                 <button 
                   onClick={() => setCurrentView('menu')}
@@ -907,7 +919,7 @@ export function SettingsModal({
                 </button>
                 <span className={cn(
                   "ml-3 font-semibold text-lg capitalize",
-                  isBlueRilis ? "text-white" : "text-slate-900"
+                  isBlueRilis ? "text-white" : isWinter ? "winter-settings-header-title" : "text-slate-900"
                 )}>
                   {currentView === 'account' && t.accountInfo}
                   {currentView === 'activity' && t.activity}
@@ -923,7 +935,7 @@ export function SettingsModal({
               </div>
 
               {/* Sub-screen body container */}
-              <div className="flex-1 py-8 px-4 sm:px-6 max-w-2xl mx-auto w-full">
+              <div className={cn("flex-1 py-8 px-4 sm:px-6 max-w-2xl mx-auto w-full", isWinter && "winter-settings-subbody")}>
 
                 {/* View: LANGUAGE / BAHASA */}
                 {currentView === 'language' && (
