@@ -324,68 +324,6 @@ export function FrostPassModal({
                 </div>
               </section>
 
-              {/* Exact XP Requirements Breakdown */}
-              <section>
-                <h3 className="text-base sm:text-lg font-bold text-[#0b2545] tracking-tight mb-3">
-                  Daftar kebutuhan XP
-                </h3>
-                <div
-                  className="rounded-3xl border border-white/85 overflow-hidden divide-y divide-sky-200/60"
-                  style={{
-                    background: 'rgba(255, 255, 255, 0.62)',
-                    backdropFilter: 'blur(14px)',
-                  }}
-                >
-                  {FROST_LEVEL_STEPS.map((step) => {
-                    const done = frostState.totalXp >= step.cumulativeEnd;
-                    const active =
-                      !done &&
-                      frostState.totalXp >= step.cumulativeStart &&
-                      progress.level === step.fromLevel;
-                    const stepXpCurrent = done
-                      ? step.xpRequired
-                      : active
-                        ? frostState.totalXp - step.cumulativeStart
-                        : 0;
-
-                    return (
-                      <div
-                        key={step.fromLevel}
-                        className={`flex items-center justify-between gap-4 px-5 py-3.5 text-sm ${
-                          active ? 'bg-[#e6f4ff]/75' : ''
-                        }`}
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <span
-                            className={`font-semibold ${
-                              done || active ? 'text-[#0b2545]' : 'text-[#4e728e]'
-                            }`}
-                          >
-                            {step.label}
-                          </span>
-                          {done && (
-                            <span className="text-xs font-medium text-[#0f5c94]">
-                              Selesai
-                            </span>
-                          )}
-                          {active && (
-                            <span className="text-xs font-medium text-[#0f5c94]">
-                              Aktif
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="font-mono text-xs sm:text-sm font-semibold text-[#0f5c94] tabular-nums whitespace-nowrap">
-                          {active
-                            ? `${formatFrostXp(stepXpCurrent)} / ${formatFrostXp(step.xpRequired)} XP`
-                            : `${formatFrostXp(step.xpRequired)} XP`}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </section>
-
               {/* Inline notice */}
               <div className="h-8 flex items-center justify-center">
                 {inlineNotice && (

@@ -11,44 +11,85 @@ import {
 } from '../../lib/frostPass';
 import { getMiniGameComponent } from './FrostMiniGames';
 
-import snowballArt from '../../assets/images/frost_game_snowball_1798017556391.jpg';
-import goskiArt from '../../assets/images/frost_game_goski_1798017556607.jpg';
-import snowtowerArt from '../../assets/images/frost_game_snowtower_1798017557074.jpg';
-import frostdashArt from '../../assets/images/frost_game_frostdash_1798017557300.jpg';
-
 interface MiniGameCardInfo {
   id: FrostMiniGameId;
   title: string;
   description: string;
-  image: string;
 }
 
 const MINI_GAMES: MiniGameCardInfo[] = [
   {
     id: 'snowball',
     title: 'Snow ball',
-    description: 'Lempar bola salju ke snowman & target es dalam 30 detik.',
-    image: snowballArt,
+    description: 'Lempar bola salju ke snowman melewati 5 wave di hutan pinus.',
   },
   {
     id: 'goski',
     title: 'Go ski',
-    description: 'Meluncur menghindari pohon pinus dan kumpulkan bintang es.',
-    image: goskiArt,
+    description: 'Meluncur turun gunung 2 KM menghindari pohon, batu, dan kayu.',
   },
   {
     id: 'snowtower',
     title: 'Snow tower',
     description: 'Tumpuk balok es presisi setinggi mungkin tanpa jatuh.',
-    image: snowtowerArt,
   },
   {
     id: 'frostdash',
     title: 'Frost dash',
     description: 'Lari & double jump melewati duri gletser bersama Bluefox.',
-    image: frostdashArt,
   },
 ];
+
+async function enterLandscapeFullscreen() {
+  try {
+    const el = document.documentElement as HTMLElement & {
+      webkitRequestFullscreen?: () => Promise<void> | void;
+    };
+    if (!document.fullscreenElement) {
+      if (el.requestFullscreen) {
+        await el.requestFullscreen({ navigationUI: 'hide' } as FullscreenOptions);
+      } else if (el.webkitRequestFullscreen) {
+        await el.webkitRequestFullscreen();
+      }
+    }
+  } catch {
+    // Browser may decline fullscreen in some iframe/desktop contexts
+  }
+  try {
+    const orientation = screen.orientation as ScreenOrientation & {
+      lock?: (mode: string) => Promise<void>;
+    };
+    if (orientation?.lock) {
+      await orientation.lock('landscape');
+    }
+  } catch {
+    // Orientation lock is only supported on supported mobile browsers
+  }
+}
+
+function exitLandscapeFullscreen() {
+  try {
+    const orientation = screen.orientation as ScreenOrientation & {
+      unlock?: () => void;
+    };
+    orientation?.unlock?.();
+  } catch {
+    // Ignore unsupported unlock
+  }
+  try {
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element | null;
+      webkitExitFullscreen?: () => Promise<void> | void;
+    };
+    if (doc.fullscreenElement && doc.exitFullscreen) {
+      doc.exitFullscreen().catch(() => {});
+    } else if (doc.webkitFullscreenElement && doc.webkitExitFullscreen) {
+      doc.webkitExitFullscreen();
+    }
+  } catch {
+    // Ignore fullscreen exit errors
+  }
+}
 
 interface FrostMiniGameHubProps {
   isOpen: boolean;
@@ -67,6 +108,16 @@ export function FrostMiniGameHub({
 }: FrostMiniGameHubProps) {
   const [activeGameId, setActiveGameId] = useState<FrostMiniGameId | null>(null);
   const progress = getFrostLevelProgress(frostState.totalXp);
+
+  const handlePlayGame = (gameId: FrostMiniGameId) => {
+    void enterLandscapeFullscreen();
+    setActiveGameId(gameId);
+  };
+
+  const handleExitGame = () => {
+    exitLandscapeFullscreen();
+    setActiveGameId(null);
+  };
 
   const handleFinishGame = (gameId: FrostMiniGameId, score: number, earnedXp: number) => {
     const result = recordFrostMiniGameResult(gameId, score, earnedXp);
@@ -144,13 +195,10 @@ export function FrostMiniGameHub({
                       key={game.id}
                       className="flex flex-col rounded-3xl overflow-hidden bg-white/70 backdrop-blur-md border border-sky-200/85 shadow-[0_10px_30px_rgba(15,92,148,0.08)] transition-transform duration-200 hover:-translate-y-0.5"
                     >
-                      <div className="relative aspect-[4/3] w-full bg-[#e3f2fd] overflow-hidden">
-                        <img
-                          src={game.image}
-                          alt={game.title}
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover"
-                        />
+                      <div className="relative aspect-[4/3] w-full bg-[#e3f2fd] border-b border-sky-200/70 flex items-center justify-center">
+                        <span className="text-sm font-medium text-[#5b7e99] tracking-tight select-none">
+                          no image
+                        </span>
                       </div>
 
                       <div className="flex flex-col flex-1 p-5">
@@ -165,7 +213,7 @@ export function FrostMiniGameHub({
                         </p>
                         <button
                           type="button"
-                          onClick={() => setActiveGameId(game.id)}
+                          onClick={() => handlePlayGame(game.id)}
                           className="mt-4 w-full h-11 rounded-2xl bg-[#0f5c94] hover:bg-[#0c4a78] active:scale-[0.98] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-all cursor-pointer shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0f5c94]"
                         >
                           <Play size={15} fill="currentColor" />
@@ -184,7 +232,7 @@ export function FrostMiniGameHub({
       {ActiveGameComponent && activeGameId && (
         <ActiveGameComponent
           bestScore={frostState.bestScores[activeGameId] || 0}
-          onBack={() => setActiveGameId(null)}
+          onBack={handleExitGame}
           onFinish={(score, earnedXp) => handleFinishGame(activeGameId, score, earnedXp)}
         />
       )}

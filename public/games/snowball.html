@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Hutan Salju</title>
+<meta name="claude:search" content="A 3D snowball game in a pine forest. Make snowballs, aim, and throw them at snowmen across five waves.">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+html,body{height:100%;margin:0;overflow:hidden;background:#6f93bd}
+#layar{position:fixed;top:0;left:0;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none;font:600 16px system-ui,sans-serif;color:#fff}
+@media (orientation:portrait) and (pointer:coarse){#layar{width:100vh;width:100dvh;height:100vw;height:100dvw;transform-origin:0 0;left:100%;transform:rotate(90deg)}}
+canvas{display:block}
+#info{position:absolute;top:12px;left:0;right:0;text-align:center;pointer-events:none;width:max-content;max-width:94%;margin:0 auto;padding:8px 20px;border-radius:99px;color:#fff;background:linear-gradient(#8cc4f2,#2563b0);text-shadow:0 1px 3px #0a2a55}
+button{border:0;border-radius:99px;background:#1f4a45;color:#fff;font:inherit;padding:16px 26px}
+#buat{position:absolute;right:28px;bottom:24px;overflow:hidden;min-width:170px}
+#buat i{position:absolute;left:0;bottom:0;height:6px;width:0;background:#fff}
+#menu{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:#17304d99}
+#menu h1,#hitung{margin:0;font-size:40px}
+#hitung{position:absolute;top:30%;left:0;right:0;text-align:center;font-size:64px;font-weight:900;width:max-content;margin:0 auto;padding:6px 36px;border-radius:24px;color:#fff;background:linear-gradient(#8cc4f2,#2563b0);text-shadow:0 3px 6px #0a2a55;pointer-events:none}
+#info:empty,#hitung:empty{display:none}
+#bidik{position:absolute;width:56px;height:56px;margin:-31px;border:3px solid #e8453c;border-radius:50%;pointer-events:none;display:none;background:linear-gradient(#e8453c,#e8453c) center/2px 100% no-repeat,linear-gradient(#e8453c,#e8453c) center/100% 2px no-repeat}
+.teks{animation:teks .9s both}
+@keyframes teks{0%{opacity:0;transform:translateX(-45vw) scale(.6)}25%,75%{opacity:1;transform:none}100%{opacity:0;transform:translateX(45vw) scale(1.3)}}
+#menu>*{animation:masuk .6s both}#menu p{animation-delay:.15s}#mulai{animation-delay:.3s}
+@keyframes masuk{from{opacity:0;transform:translateY(30px)}}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div id="layar">
+<div id="info"></div>
+<div id="hitung"></div>
+<div id="bidik"></div>
+<button id="buat" hidden><span>Make snowball</span><i></i></button>
+<div id="menu"><h1>Snowball Fight</h1><p>Make a snowball, then hold the screen to aim and release to throw.</p><button id="mulai">Tap to start</button></div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id),L=$('layar'),V=(x,y,z)=>new THREE.Vector3(x,y,z),acak=(a,b)=>a+Math.random()*(b-a);
+const scene=new THREE.Scene();
+const kanvas=document.createElement('canvas');kanvas.width=2;kanvas.height=256;
+const k2=kanvas.getContext('2d'),grad=k2.createLinearGradient(0,0,0,256);
+grad.addColorStop(0,'#3f6796');grad.addColorStop(.4,'#9db6d3');grad.addColorStop(.55,'#f3dccd');k2.fillStyle=grad;k2.fillRect(0,0,2,256);
+scene.background=new THREE.CanvasTexture(kanvas);
+scene.fog=new THREE.Fog('#9db6d3',18,55);
+const cam=new THREE.PerspectiveCamera(60,1,.1,100);
+cam.position.set(0,2.2,0);scene.add(cam);
+const R=new THREE.WebGLRenderer({antialias:true});
+R.setPixelRatio(Math.min(devicePixelRatio,2));L.prepend(R.domElement);
+scene.add(new THREE.HemisphereLight('#ffffff','#7d97bd',.8));
+const sinar=new THREE.DirectionalLight('#fff',.45);sinar.position.set(4,8,5);scene.add(sinar);
+const mat=c=>new THREE.MeshLambertMaterial({color:c});
+const putih=mat('#f8fbff'),hijau=mat('#1f4a45'),coklat=mat('#49362c'),hitam=mat('#222'),oranye=mat('#f08a24'),merah=mat('#c73a3a');
+function mesh(g,m,x,y,z,induk=scene){const o=new THREE.Mesh(g,m);o.position.set(x,y,z);induk.add(o);return o}
+const bola=(r,m,x,y,z,p)=>mesh(new THREE.SphereGeometry(r,18,14),m,x,y,z,p);
+const kerucut=(r,h,m,x,y,z,p)=>mesh(new THREE.ConeGeometry(r,h,9),m,x,y,z,p);
+mesh(new THREE.PlaneGeometry(200,200),putih,0,0,0).rotation.x=-Math.PI/2;
+function pohon(x,z,s){
+  const g=new THREE.Group();g.position.set(x,0,z);g.scale.setScalar(s);scene.add(g);
+  mesh(new THREE.CylinderGeometry(.2,.25,1,8),coklat,0,.5,0,g);
+  [[1.7,1.6],[1.35,2.6],[1,3.5]].forEach(([r,y])=>{kerucut(r,1.8,hijau,0,y,0,g);kerucut(r*.6,1.1,putih,0,y+.38,0,g)});
+}
+[-1,1].forEach(s=>{for(let i=0;i<9;i++)pohon(s*acak(8.5,13),-7-i*3.2,acak(1,1.6))});
+for(let x=-22;x<=22;x+=4)pohon(x+acak(-1,1),acak(-34,-27),acak(1.1,1.8));
+const datar=c=>new THREE.MeshLambertMaterial({color:c,flatShading:true,fog:false});
+[['#8aa3c4',-75,[[-48,22,24],[-18,18,20],[12,26,27],[44,20,23]]],['#5f7ea6',-60,[[-34,13,16],[-4,10,15],[27,15,18],[52,12,15]]]].forEach(([c,z,d])=>d.forEach(([x,h,r])=>{
+  mesh(new THREE.ConeGeometry(r,h,7),datar(c),x,h/2-1,z);
+  mesh(new THREE.ConeGeometry(r*.37,h*.36,7),datar('#eef4fb'),x,h*.82-.9,z+.1);
+}));
+mesh(new THREE.CircleGeometry(3,32),new THREE.MeshBasicMaterial({color:'#fff1cf',fog:false}),-22,20,-85);
+// bukit salju, batu, jalan setapak
+for(let i=0;i<36;i++){const sisi=i%2?1:-1;bola(acak(.6,1.8),putih,sisi*acak(7,15),-.2,acak(-28,-5)).scale.y=.4}
+const batu=mat('#76879c');
+for(let i=0;i<14;i++){const sisi=i%2?1:-1,x=sisi*acak(6,8),z=acak(-22,-6);mesh(new THREE.DodecahedronGeometry(acak(.2,.5)),batu,x,.15,z);bola(.22,putih,x,.4,z).scale.y=.5}
+for(let z=-3;z>-26;z-=1.1){const j=mesh(new THREE.CircleGeometry(.9,14),mat('#dbe7f5'),Math.sin(z*.25)*1.5,.012,z);j.rotation.x=-Math.PI/2}
+// pondok kayu dan pagar
+mesh(new THREE.BoxGeometry(3.2,2,2.6),mat('#7a5238'),-7,1,-22);
+const atap=mesh(new THREE.ConeGeometry(2.7,1.5,4),putih,-7,2.75,-22);atap.rotation.y=Math.PI/4;
+[-7.8,-6.2].forEach(x=>mesh(new THREE.PlaneGeometry(.6,.6),new THREE.MeshBasicMaterial({color:'#ffd56b'}),x,1.1,-20.68));
+for(let z=-6;z>-20;z-=1.5){mesh(new THREE.BoxGeometry(.15,.9,.15),coklat,6,.45,z);mesh(new THREE.BoxGeometry(.08,.1,1.5),coklat,6,.65,z-.75)}
+const titik=[];for(let i=0;i<500;i++)titik.push(acak(-15,15),acak(0,12),acak(-30,-1));
+const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(titik,3));
+scene.add(new THREE.Points(geo,new THREE.PointsMaterial({color:'#fff',size:.07})));
+
+let musuh=[],terbang=[],serpih=[],wave=0,amunisi=0,membuat=0,aktif=false,bidikan=null,lempar=0;
+const genggam=bola(.12,putih,.32,-.22,-.8,cam);genggam.visible=false;
+const tangan=[-1,1].map(s=>{const t=bola(.09,merah,s*.2,-.35,-.8,cam);t.visible=false;return t});
+function manusia(x,z){
+  const g=new THREE.Group();g.position.set(x,0,z);scene.add(g);
+  bola(.7,putih,0,.6,0,g);bola(.5,putih,0,1.55,0,g);bola(.35,putih,0,2.25,0,g);
+  bola(.05,hitam,-.12,2.33,.32,g);bola(.05,hitam,.12,2.33,.32,g);
+  kerucut(.07,.35,oranye,0,2.22,.48,g).rotation.x=Math.PI/2;
+  mesh(new THREE.TorusGeometry(.32,.08,8,20),merah,0,1.96,0,g).rotation.x=Math.PI/2;
+  mesh(new THREE.CylinderGeometry(.24,.24,.4,16),hitam,0,2.72,0,g);
+  g.scale.setScalar(.01);musuh.push(g);
+}
+function tulis(){$('info').textContent=`Wave ${wave}/5  |  Snowmen: ${musuh.length}  |  Snowballs: ${amunisi}/5`;genggam.visible=amunisi>0&&!membuat}
+function teks(t){const e=$('hitung');e.textContent=t;e.classList.remove('teks');void e.offsetWidth;e.classList.add('teks')}
+function mulaiWave(){
+  wave++;aktif=false;
+  if(wave==1)[[-2.5,-9],[0,-13],[3,-17]].forEach(p=>manusia(...p));
+  else{
+    const n=[0,0,3,4,4,5][wave];
+    for(let coba=0;musuh.length<n&&coba<500;coba++){
+      const x=acak(-5,5),z=acak(-17,-9);
+      if(musuh.every(m=>Math.hypot(m.position.x-x,(m.position.z-z)*.6)>1.7))manusia(x,z);
+    }
+  }
+  tulis();
+  const urutan=['Wave '+wave,'3','2','1','Throw!'];
+  let i=0;const jalan=()=>{teks(urutan[i++]);if(i<urutan.length)setTimeout(jalan,900);else aktif=true};jalan();
+}
+$('mulai').onclick=async()=>{
+  const el=document.documentElement;
+  try{await (el.requestFullscreen||el.webkitRequestFullscreen).call(el,{navigationUI:'hide'})}catch(e){}
+  try{await screen.orientation.lock('landscape')}catch(e){}
+  musuh.forEach(m=>scene.remove(m));musuh=[];wave=0;amunisi=0;lempar=0;
+  $('menu').hidden=true;$('buat').hidden=false;mulaiWave();
+};
+$('buat').onpointerdown=e=>{e.stopPropagation();if(!membuat&&amunisi<5){membuat=performance.now();tulis()}};
+
+function posisi(e){
+  const putar=matchMedia('(orientation:portrait) and (pointer:coarse)').matches;
+  const x=putar?e.clientY:e.clientX,y=putar?innerWidth-e.clientX:e.clientY;
+  return {x,y:e.pointerType=='touch'?y-60:y};
+}
+function arahkan(e){bidikan=posisi(e);Object.assign($('bidik').style,{display:'block',left:bidikan.x+'px',top:bidikan.y+'px'})}
+L.onpointerdown=e=>{if(aktif&&amunisi&&!membuat&&!e.target.closest('button')){L.setPointerCapture(e.pointerId);arahkan(e)}};
+L.onpointermove=e=>{if(bidikan)arahkan(e)};
+L.onpointercancel=()=>{bidikan=null;$('bidik').style.display='none'};
+L.onpointerup=e=>{
+  if(!bidikan)return;
+  arahkan(e);
+  const ray=new THREE.Raycaster();
+  ray.setFromCamera({x:bidikan.x/L.clientWidth*2-1,y:1-bidikan.y/L.clientHeight*2},cam);
+  const kena=ray.intersectObjects(musuh,true)[0];
+  let ke=kena&&kena.point;
+  if(!ke){const d=ray.ray.direction;ke=ray.ray.at(d.y<0?Math.min(30,-cam.position.y/d.y):25,V(0,0,0))}
+  const dari=cam.localToWorld(V(.32,-.22,-.8));
+  terbang.push({o:bola(.14,putih,dari.x,dari.y,dari.z),dari,ke,t:0,lama:.25+dari.distanceTo(ke)/28});
+  amunisi--;lempar++;L.onpointercancel();tulis();
+};
+function pecah(p,n){for(let i=0;i<n;i++)serpih.push({o:bola(acak(.04,.14),putih,p.x,p.y,p.z),v:V(acak(-3,3),acak(0,4),acak(-2,3)),umur:.8})}
+
+function hancur(m,dari){
+  [...m.children].forEach(c=>{
+    scene.attach(c);
+    const v=c.position.clone().sub(dari).normalize().multiplyScalar(acak(1.5,3.5));
+    v.y+=acak(1.5,4);v.z-=1;
+    serpih.push({o:c,v,putar:V(acak(-7,7),acak(-7,7),acak(-7,7)),umur:1.8});
+  });
+  scene.remove(m);
+}
+let lalu=performance.now();
+function ukur(){const w=L.clientWidth,h=L.clientHeight;if(R.domElement.clientWidth!=w||R.domElement.clientHeight!=h){R.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix()}}
+function loop(kini){
+  const dt=Math.min((kini-lalu)/1000,.05);lalu=kini;ukur();
+  const p=geo.attributes.position;
+  for(let i=0;i<p.count;i++){let y=p.getY(i)-dt;p.setY(i,y<0?12:y)}p.needsUpdate=true;
+  musuh.forEach(m=>m.scale.setScalar(Math.min(1,m.scale.x+dt*2)));
+  tangan.forEach((t,i)=>{t.visible=!!membuat;t.position.x=(i?1:-1)*(.17+Math.sin(kini/70)*.03);t.position.y=-.28+(i?1:-1)*Math.cos(kini/90)*.04});
+  if(membuat){
+    const k=Math.min(1,(performance.now()-membuat)/1200);
+    genggam.visible=true;genggam.position.set(0,-.26,-.8);genggam.scale.setScalar(.15+k*.85);genggam.rotation.z+=dt*12;
+    $('buat').lastChild.style.width=k*100+'%';
+    if(k==1){membuat=0;amunisi++;genggam.position.set(.32,-.22,-.8);$('buat').lastChild.style.width=0;tulis()}
+  }
+  terbang=terbang.filter(b=>{
+    b.t+=dt/b.lama;
+    b.o.position.lerpVectors(b.dari,b.ke,b.t);b.o.position.y+=Math.sin(Math.PI*Math.min(b.t,1))*.6;
+    const m=musuh.find(m=>[[.6,.7],[1.55,.5],[2.25,.35],[2.72,.25]].some(([y,r])=>b.o.position.distanceTo(V(m.position.x,y,m.position.z))<r+.16));
+    if(m){
+      pecah(b.o.position,45);hancur(m,b.o.position);if(musuh.length>1)teks('Hit!');musuh=musuh.filter(a=>a!=m);tulis();
+      if(!musuh.length){
+        aktif=false;L.onpointercancel();
+        if(wave<5)setTimeout(mulaiWave,1500);
+        else setTimeout(()=>{
+          $('menu').hidden=false;$('buat').hidden=true;$('menu').children[0].textContent='You win!';$('menu').children[1].textContent=`You cleared 5 waves with ${lempar} throws.`;$('mulai').textContent='Play again';
+          try{window.parent&&window.parent.postMessage({type:'FROST_GAME_RESULT',gameId:'snowball',score:Math.max(100,600-lempar*8),xp:Math.max(150,420-lempar*5)},'*')}catch(e){}
+        },1200);
+      }
+    }
+    const habis=m||b.t>=1.15||b.o.position.y<.1;
+    if(habis){if(!m)pecah(b.o.position,8);scene.remove(b.o)}
+    return !habis;
+  });
+  serpih=serpih.filter(s=>{s.umur-=dt;s.v.y-=9*dt;s.o.position.addScaledVector(s.v,dt);
+    if(s.putar){s.o.rotation.x+=s.putar.x*dt;s.o.rotation.z+=s.putar.z*dt}
+    if(s.o.position.y<.08){s.o.position.y=.08;s.v.y*=-.35;s.v.x*=.85;s.v.z*=.85;if(s.putar)s.putar.multiplyScalar(.8)}
+    if(s.umur<.4)s.o.scale.setScalar(Math.max(.01,s.umur/.4));if(s.umur<0)scene.remove(s.o);return s.umur>0});
+  R.render(scene,cam);requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
