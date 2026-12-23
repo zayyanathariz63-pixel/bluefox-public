@@ -12,12 +12,15 @@ import {
 } from '../lib/shareChat';
 import { censorSessionMessages } from '../lib/sensitiveDataMasker';
 import { ChatSession } from '../types';
+import { cn } from '../lib/utils';
+import { WinterOverlaySnow } from './WinterOverlaySnow';
 
 interface ShareChatModalProps {
   isOpen: boolean;
   onClose: () => void;
   session: ChatSession | null;
   lang?: 'id' | 'en';
+  isWinter?: boolean;
 }
 
 export const ShareChatModal: React.FC<ShareChatModalProps> = ({
@@ -25,6 +28,7 @@ export const ShareChatModal: React.FC<ShareChatModalProps> = ({
   onClose,
   session,
   lang = 'id',
+  isWinter = false,
 }) => {
   const isId = lang === 'id';
   const defaultMode = getDefaultShareMode();
@@ -161,19 +165,40 @@ export const ShareChatModal: React.FC<ShareChatModalProps> = ({
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 15 }}
           transition={{ type: "spring", damping: 25, stiffness: 300 }}
-          className="relative w-full max-w-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-2xl z-10 overflow-hidden text-slate-900 dark:text-slate-100 max-h-[90vh] flex flex-col"
+          className={cn(
+            "relative w-full max-w-lg border rounded-3xl p-6 shadow-2xl z-10 overflow-hidden max-h-[90vh] flex flex-col",
+            isWinter
+              ? "winter-share-sheet"
+              : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100"
+          )}
         >
+          {isWinter && <WinterOverlaySnow showDrift={true} count={22} />}
+
           {/* Header */}
-          <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800">
+          <div className={cn(
+            "relative z-10 flex items-center justify-between pb-4 border-b",
+            isWinter ? "border-[#8cc0da]" : "border-slate-200 dark:border-slate-800"
+          )}>
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center border border-blue-200 dark:border-blue-800/60 shadow-xs">
+              <div className={cn(
+                "w-11 h-11 rounded-2xl flex items-center justify-center shrink-0",
+                isWinter
+                  ? "winter-share-ico"
+                  : "w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-800/60 shadow-xs"
+              )}>
                 <Share2 size={20} />
               </div>
               <div>
-                <h3 className="font-bold text-base text-slate-900 dark:text-white leading-tight">
+                <h3 className={cn(
+                  "font-bold text-base leading-tight",
+                  isWinter ? "winter-es text-lg" : "text-slate-900 dark:text-white"
+                )}>
                   {isId ? 'Bagikan Obrolan' : 'Share Chat'}
                 </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-1 max-w-[280px]">
+                <p className={cn(
+                  "text-xs mt-0.5 line-clamp-1 max-w-[260px]",
+                  isWinter ? "text-[#255473]" : "text-slate-500 dark:text-slate-400"
+                )}>
                   {session.title}
                 </p>
               </div>
@@ -181,30 +206,55 @@ export const ShareChatModal: React.FC<ShareChatModalProps> = ({
 
             <button
               onClick={onClose}
-              className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+              aria-label={isId ? 'Tutup dialog' : 'Close dialog'}
+              className={cn(
+                "p-2 rounded-full transition-colors cursor-pointer",
+                isWinter
+                  ? "winter-share-close-ico"
+                  : "p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg"
+              )}
             >
               <X size={18} />
             </button>
           </div>
 
-          <div className="flex-1 overflow-y-auto py-4 space-y-4 pr-1">
+          <div className={cn(
+            "relative z-10 flex-1 overflow-y-auto py-4 space-y-5 pr-2",
+            isWinter && "winter-share-scroll"
+          )}>
             {/* Format URL Indicator dengan ID Acak 16-32 Karakter */}
-            <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-850 border border-slate-200/90 dark:border-slate-700/60 text-xs">
+            <div className={cn(
+              "p-3 rounded-2xl text-xs",
+              isWinter
+                ? "winter-share-urlbox"
+                : "bg-slate-50 dark:bg-slate-850 border border-slate-200/90 dark:border-slate-700/60"
+            )}>
               <div className="flex items-center justify-between mb-1">
-                <span className="text-slate-400 font-mono text-[11px]">
+                <span className={cn(
+                  "font-mono text-[11px]",
+                  isWinter ? "text-[#4a7790]" : "text-slate-400"
+                )}>
                   {isId ? 'Format URL Tautan:' : 'Link URL Format:'}
                 </span>
-                <span className="text-[10px] font-mono text-slate-400 bg-slate-200/60 dark:bg-slate-800 px-1.5 py-0.5 rounded">
+                <span className={cn(
+                  "text-[10px] font-mono px-1.5 py-0.5 rounded",
+                  isWinter
+                    ? "bg-[#e0ebf4] text-[#4a7790]"
+                    : "text-slate-400 bg-slate-200/60 dark:bg-slate-800"
+                )}>
                   ID: {currentShareId.length} char
                 </span>
               </div>
-              <div className="font-mono text-blue-600 dark:text-blue-400 font-semibold truncate select-all">
+              <div className={cn(
+                "font-mono font-bold truncate select-all",
+                isWinter ? "text-[#15415c]" : "text-blue-600 dark:text-blue-400 font-semibold"
+              )}>
                 bluefox.tmpa.my.id/share-{currentShareId}
               </div>
             </div>
 
             {/* Conversation Snippet Preview (First 2 messages) */}
-            {session.messages && session.messages.length > 0 && (
+            {!isWinter && session.messages && session.messages.length > 0 && (
               <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-850/50 p-3.5 space-y-2">
                 <div className="flex items-center justify-between text-xs">
                   <div className="flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-300">
@@ -249,94 +299,130 @@ export const ShareChatModal: React.FC<ShareChatModalProps> = ({
 
             {/* Mode User Selection - Minimalist Cards */}
             <div>
-              <label className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider block mb-2.5">
+              <label className={cn(
+                "text-xs font-bold uppercase tracking-wider block mb-3",
+                isWinter ? "winter-es" : "text-slate-700 dark:text-slate-300"
+              )}>
                 {isId ? 'Pilih Mode Akses Pengguna:' : 'Select User Access Mode:'}
               </label>
 
-              <div className="space-y-2">
-                {/* 1. READ CARD (Minimalist) */}
+              <div className={cn(isWinter ? "space-y-3.5" : "space-y-2")}>
+                {/* 1. READ CARD */}
                 <div 
                   onClick={() => { setSelectedMode('read'); setIsApplied(false); }}
-                  className={`p-3 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-3 ${
-                    selectedMode === 'read'
-                      ? 'bg-blue-50/70 dark:bg-blue-950/30 border-blue-500 dark:border-blue-500 shadow-2xs ring-1 ring-blue-500/20'
-                      : 'bg-white dark:bg-slate-800/40 border-slate-200 dark:border-slate-700/80 hover:border-slate-300 dark:hover:border-slate-600'
-                  }`}
+                  className={cn(
+                    "p-3.5 transition-all cursor-pointer flex items-center justify-between gap-3",
+                    isWinter
+                      ? cn("winter-share-mode", selectedMode === 'read' && "winter-share-mode-sel")
+                      : cn(
+                          "rounded-xl border",
+                          selectedMode === 'read'
+                            ? "bg-blue-50/70 dark:bg-blue-950/30 border-blue-500 shadow-2xs ring-1 ring-blue-500/20"
+                            : "bg-white dark:bg-slate-800/40 border-slate-200 dark:border-slate-700/80 hover:border-slate-300 dark:hover:border-slate-600"
+                        )
+                  )}
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex items-baseline gap-2">
-                      <span className="font-bold text-sm text-slate-900 dark:text-white">Read</span>
-                      <span className="text-slate-400 text-xs font-normal">—</span>
-                      <span className="text-xs text-slate-600 dark:text-slate-300 leading-tight">
+                      <span className={cn("font-bold text-sm", isWinter ? "winter-es" : "text-slate-900 dark:text-white")}>Read</span>
+                      <span className={cn("text-xs font-normal", isWinter ? "text-[#6c9ab5]" : "text-slate-400")}>—</span>
+                      <span className={cn("text-xs leading-snug", isWinter ? "text-[#255473]" : "text-slate-600 dark:text-slate-300")}>
                         {isId 
                           ? 'Hanya membaca, input prompt disembunyikan & sesi tidak tersimpan' 
                           : 'Read-only view, prompt input hidden & session is not saved'}
                       </span>
                     </div>
                   </div>
-                  <div className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 transition-all ${
-                    selectedMode === 'read'
-                      ? 'border-blue-600 bg-blue-600'
-                      : 'border-slate-300 dark:border-slate-600 bg-transparent'
-                  }`}>
+                  <div className={cn(
+                    "w-4.5 h-4.5 rounded-full border-2 flex items-center justify-center shrink-0 transition-all",
+                    isWinter
+                      ? selectedMode === 'read'
+                        ? "border-[#2563b8] bg-[#17567a] shadow-[0_0_10px_#6fc3f5]"
+                        : "border-[#93c3dc] bg-[#f0f8fd]"
+                      : selectedMode === 'read'
+                        ? "w-4 h-4 border border-blue-600 bg-blue-600"
+                        : "w-4 h-4 border border-slate-300 dark:border-slate-600 bg-transparent"
+                  )}>
                     {selectedMode === 'read' && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
                   </div>
                 </div>
 
-                {/* 2. REMIX CARD (Minimalist) */}
+                {/* 2. REMIX CARD */}
                 <div 
                   onClick={() => { setSelectedMode('remix'); setIsApplied(false); }}
-                  className={`p-3 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-3 ${
-                    selectedMode === 'remix'
-                      ? 'bg-purple-50/70 dark:bg-purple-950/30 border-purple-500 dark:border-purple-500 shadow-2xs ring-1 ring-purple-500/20'
-                      : 'bg-white dark:bg-slate-800/40 border-slate-200 dark:border-slate-700/80 hover:border-slate-300 dark:hover:border-slate-600'
-                  }`}
+                  className={cn(
+                    "p-3.5 transition-all cursor-pointer flex items-center justify-between gap-3",
+                    isWinter
+                      ? cn("winter-share-mode", selectedMode === 'remix' && "winter-share-mode-sel")
+                      : cn(
+                          "rounded-xl border",
+                          selectedMode === 'remix'
+                            ? "bg-purple-50/70 dark:bg-purple-950/30 border-purple-500 shadow-2xs ring-1 ring-purple-500/20"
+                            : "bg-white dark:bg-slate-800/40 border-slate-200 dark:border-slate-700/80 hover:border-slate-300 dark:hover:border-slate-600"
+                        )
+                  )}
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex items-baseline gap-2">
-                      <span className="font-bold text-sm text-slate-900 dark:text-white">Remix</span>
-                      <span className="text-slate-400 text-xs font-normal">—</span>
-                      <span className="text-xs text-slate-600 dark:text-slate-300 leading-tight">
+                      <span className={cn("font-bold text-sm", isWinter ? "winter-es" : "text-slate-900 dark:text-white")}>Remix</span>
+                      <span className={cn("text-xs font-normal", isWinter ? "text-[#6c9ab5]" : "text-slate-400")}>—</span>
+                      <span className={cn("text-xs leading-snug", isWinter ? "text-[#255473]" : "text-slate-600 dark:text-slate-300")}>
                         {isId 
                           ? 'Melanjutkan sesi dengan konteks penuh & bercabang saat kirim pesan' 
                           : 'Continue with full context, forks into user session upon sending'}
                       </span>
                     </div>
                   </div>
-                  <div className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 transition-all ${
-                    selectedMode === 'remix'
-                      ? 'border-purple-600 bg-purple-600'
-                      : 'border-slate-300 dark:border-slate-600 bg-transparent'
-                  }`}>
+                  <div className={cn(
+                    "w-4.5 h-4.5 rounded-full border-2 flex items-center justify-center shrink-0 transition-all",
+                    isWinter
+                      ? selectedMode === 'remix'
+                        ? "border-[#2563b8] bg-[#17567a] shadow-[0_0_10px_#6fc3f5]"
+                        : "border-[#93c3dc] bg-[#f0f8fd]"
+                      : selectedMode === 'remix'
+                        ? "w-4 h-4 border border-purple-600 bg-purple-600"
+                        : "w-4 h-4 border border-slate-300 dark:border-slate-600 bg-transparent"
+                  )}>
                     {selectedMode === 'remix' && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
                   </div>
                 </div>
 
-                {/* 3. EDIT CARD (Minimalist) */}
+                {/* 3. EDIT CARD */}
                 <div 
                   onClick={() => { setSelectedMode('edit'); setIsApplied(false); }}
-                  className={`p-3 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-3 ${
-                    selectedMode === 'edit'
-                      ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-500 dark:border-emerald-500 shadow-2xs ring-1 ring-emerald-500/20'
-                      : 'bg-white dark:bg-slate-800/40 border-slate-200 dark:border-slate-700/80 hover:border-slate-300 dark:hover:border-slate-600'
-                  }`}
+                  className={cn(
+                    "p-3.5 transition-all cursor-pointer flex items-center justify-between gap-3",
+                    isWinter
+                      ? cn("winter-share-mode", selectedMode === 'edit' && "winter-share-mode-sel")
+                      : cn(
+                          "rounded-xl border",
+                          selectedMode === 'edit'
+                            ? "bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-500 shadow-2xs ring-1 ring-emerald-500/20"
+                            : "bg-white dark:bg-slate-800/40 border-slate-200 dark:border-slate-700/80 hover:border-slate-300 dark:hover:border-slate-600"
+                        )
+                  )}
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex items-baseline gap-2">
-                      <span className="font-bold text-sm text-slate-900 dark:text-white">Edit</span>
-                      <span className="text-slate-400 text-xs font-normal">—</span>
-                      <span className="text-xs text-slate-600 dark:text-slate-300 leading-tight">
+                      <span className={cn("font-bold text-sm", isWinter ? "winter-es" : "text-slate-900 dark:text-white")}>Edit</span>
+                      <span className={cn("text-xs font-normal", isWinter ? "text-[#6c9ab5]" : "text-slate-400")}>—</span>
+                      <span className={cn("text-xs leading-snug", isWinter ? "text-[#255473]" : "text-slate-600 dark:text-slate-300")}>
                         {isId 
                           ? 'Menyimpan sesi penuh ke akun pengguna & langsung siap dilanjutkan' 
                           : 'Full session saved immediately to account & ready to continue'}
                       </span>
                     </div>
                   </div>
-                  <div className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 transition-all ${
-                    selectedMode === 'edit'
-                      ? 'border-emerald-600 bg-emerald-600'
-                      : 'border-slate-300 dark:border-slate-600 bg-transparent'
-                  }`}>
+                  <div className={cn(
+                    "w-4.5 h-4.5 rounded-full border-2 flex items-center justify-center shrink-0 transition-all",
+                    isWinter
+                      ? selectedMode === 'edit'
+                        ? "border-[#2563b8] bg-[#17567a] shadow-[0_0_10px_#6fc3f5]"
+                        : "border-[#93c3dc] bg-[#f0f8fd]"
+                      : selectedMode === 'edit'
+                        ? "w-4 h-4 border border-emerald-600 bg-emerald-600"
+                        : "w-4 h-4 border border-slate-300 dark:border-slate-600 bg-transparent"
+                  )}>
                     {selectedMode === 'edit' && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
                   </div>
                 </div>
@@ -346,35 +432,55 @@ export const ShareChatModal: React.FC<ShareChatModalProps> = ({
             {/* Tombol Centang Sensor Data Sensitif (JSON, YAML & Kredensial) */}
             <div 
               onClick={() => { setCensorSensitive(!censorSensitive); setIsApplied(false); }}
-              className={`p-3.5 rounded-2xl border transition-all cursor-pointer flex items-start gap-3 select-none ${
-                censorSensitive 
-                  ? 'bg-amber-50/70 dark:bg-amber-950/25 border-amber-300 dark:border-amber-800/80 shadow-2xs' 
-                  : 'bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700/80 hover:border-slate-300'
-              }`}
+              className={cn(
+                "p-3.5 transition-all cursor-pointer flex items-start gap-3 select-none",
+                isWinter
+                  ? "winter-share-sensor"
+                  : cn(
+                      "rounded-2xl border",
+                      censorSensitive 
+                        ? "bg-amber-50/70 dark:bg-amber-950/25 border-amber-300 dark:border-amber-800/80 shadow-2xs" 
+                        : "bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700/80 hover:border-slate-300"
+                    )
+              )}
             >
               <div className="pt-0.5">
                 <input
                   type="checkbox"
                   checked={censorSensitive}
                   onChange={(e) => { setCensorSensitive(e.target.checked); setIsApplied(false); }}
-                  className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 cursor-pointer accent-blue-600"
+                  className={cn(
+                    "w-4 h-4 rounded cursor-pointer accent-blue-600",
+                    isWinter && "shadow-[0_0_10px_#6fc3f5]"
+                  )}
                 />
               </div>
               <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="font-bold text-xs text-slate-900 dark:text-white flex items-center gap-1.5">
-                    <ShieldAlert size={14} className={censorSensitive ? "text-amber-600 dark:text-amber-400" : "text-slate-400"} />
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className={cn(
+                    "font-bold text-xs flex items-center gap-1.5",
+                    isWinter ? "winter-es" : "text-slate-900 dark:text-white"
+                  )}>
+                    <ShieldAlert size={14} className={censorSensitive ? (isWinter ? "text-[#c2710c]" : "text-amber-600 dark:text-amber-400") : "text-slate-400"} />
                     {isId ? 'Sensor Data Sensitif (JSON, YAML & Kredensial)' : 'Mask Sensitive Data (JSON, YAML & Secrets)'}
                   </span>
-                  <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
-                    censorSensitive 
-                      ? 'bg-amber-200/80 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200' 
-                      : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-400'
-                  }`}>
+                  <span className={cn(
+                    "text-[10px] font-bold px-1.5 py-0.5 rounded",
+                    isWinter
+                      ? censorSensitive
+                        ? "bg-[#fde596] text-[#8a3b0c]"
+                        : "bg-[#e0ebf4] text-[#4a7790]"
+                      : censorSensitive 
+                        ? "bg-amber-200/80 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200" 
+                        : "bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-400"
+                  )}>
                     {censorSensitive ? (isId ? 'Disensor' : 'Censored') : (isId ? 'No Sensor' : 'No Sensor')}
                   </span>
                 </div>
-                <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
+                <p className={cn(
+                  "text-[11px] mt-1 leading-relaxed",
+                  isWinter ? "text-[#255473]" : "text-slate-600 dark:text-slate-400"
+                )}>
                   {isId 
                     ? 'Otomatis menyamarkan API key, token, sandi, dan data sensitif pada format JSON & YAML demi keamanan publik. Hapus centang jika ingin membagikan data apa adanya.' 
                     : 'Automatically masks API keys, passwords, and sensitive fields in JSON & YAML blocks for public safety. Uncheck if you want to share data as-is without redaction.'}
@@ -434,35 +540,64 @@ export const ShareChatModal: React.FC<ShareChatModalProps> = ({
             )}
 
             {/* Tulisan "Apa itu share chat" -> Mengarah ke faq.tmpa.my.id/ai-fitur/share-chat */}
-            <div className="pt-1 flex items-center justify-center">
+            <div className="pt-2 flex items-center justify-center">
               <a
                 href="https://faq.tmpa.my.id/ai-fitur/share-chat"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-blue-600 dark:text-slate-400 dark:hover:text-blue-400 transition-colors group cursor-pointer"
+                className={cn(
+                  "inline-flex items-center gap-1.5 text-xs transition-colors group cursor-pointer",
+                  isWinter
+                    ? "text-[#255473]"
+                    : "text-slate-500 hover:text-blue-600 dark:text-slate-400 dark:hover:text-blue-400"
+                )}
                 title="FAQ Bluefox AI"
               >
-                <HelpCircle size={14} className="text-slate-400 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors" />
-                <span className="underline decoration-slate-300 dark:decoration-slate-700 underline-offset-4 group-hover:decoration-blue-500">
+                <HelpCircle size={14} className={cn(
+                  "transition-colors",
+                  isWinter ? "text-[#4f86a6]" : "text-slate-400 group-hover:text-blue-600 dark:group-hover:text-blue-400"
+                )} />
+                <span className={cn(
+                  "underline underline-offset-4",
+                  isWinter
+                    ? "winter-es decoration-[#c3d3de]"
+                    : "decoration-slate-300 dark:decoration-slate-700 group-hover:decoration-blue-500"
+                )}>
                   {isId ? 'Apa itu share chat?' : 'What is share chat?'}
                 </span>
-                <ExternalLink size={11} className="opacity-60 group-hover:opacity-100 transition-opacity" />
+                <ExternalLink size={11} className={cn(
+                  "opacity-75 group-hover:opacity-100 transition-opacity",
+                  isWinter && "text-[#4f86a6]"
+                )} />
               </a>
             </div>
           </div>
 
           {/* Footer Action Buttons */}
-          <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+          <div className={cn(
+            "relative z-10 pt-4 pb-1 border-t flex items-center justify-between gap-3",
+            isWinter ? "border-[#8cc0da]" : "border-slate-200 dark:border-slate-800"
+          )}>
             <button
               onClick={onClose}
-              className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold transition-colors cursor-pointer"
+              className={cn(
+                "px-5 py-2.5 text-xs font-semibold transition-colors cursor-pointer",
+                isWinter
+                  ? "winter-share-close rounded-2xl"
+                  : "px-4 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+              )}
             >
               {isId ? 'Tutup' : 'Close'}
             </button>
 
             <button
               onClick={handleApply}
-              className="flex-1 max-w-[200px] flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white px-5 py-2.5 rounded-xl text-xs font-bold transition-all shadow-md active:scale-95 cursor-pointer"
+              className={cn(
+                "flex-1 max-w-[220px] flex items-center justify-center gap-2 px-5 py-2.5 text-xs font-bold transition-all shadow-md active:scale-95 cursor-pointer",
+                isWinter
+                  ? "winter-share-apply rounded-2xl"
+                  : "max-w-[200px] bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white rounded-xl"
+              )}
             >
               <Check size={16} />
               <span>{isId ? 'Apply & Buat Link' : 'Apply & Generate'}</span>

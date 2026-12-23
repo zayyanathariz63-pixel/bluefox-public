@@ -1093,3 +1093,179 @@ html[data-app-style="winter_2026_bluefox"] .winter-static-only {
   border: 1.5px solid #ffffff;
   box-shadow: 0 4px 14px rgba(30, 74, 117, 0.25);
 }
+
+/* =====================================================================
+   WINTER 2026 BLUEFOX — Share Chat Modal ("Bagikan Obrolan - Musim Salju")
+   ===================================================================== */
+.winter-share-sheet {
+  background: linear-gradient(#fbfdff, #eaf5fd) !important;
+  border: 2px solid #b5dbf3 !important;
+  box-shadow: 0 0 40px rgba(159, 208, 240, 0.45), inset 0 0 54px #cfe9fb !important;
+  color: #0f2f44 !important;
+}
+
+.winter-es {
+  background: linear-gradient(#0c3553 30%, #1677ad 55%, #0c3553 80%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  filter: drop-shadow(0 1.5px 0 #bfe6fb);
+}
+
+.winter-share-ico {
+  position: relative;
+  overflow: visible;
+  background: linear-gradient(135deg, #ffffffaa, #d7eefb 55%, #cbe9ff) !important;
+  border: 2px solid #ffffff !important;
+  box-shadow: 0 0 14px #6fc3f5, 0 4px 8px rgba(0, 0, 0, 0.06) !important;
+  color: #17567a !important;
+}
+
+.winter-share-ico::before {
+  content: "";
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  top: -7px;
+  height: 13px;
+  background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20100%2036%22%20preserveAspectRatio%3D%22none%22%3E%3Cpath%20d%3D%22M0%2018Q0%200%2034%204Q50-4%2068%204Q100%200%20100%2018Q66%2030%2034%2022Q14%2030%200%2018z%22%20fill%3D%22%23fff%22%20stroke%3D%22%23a9d4ee%22%20stroke-width%3D%222.5%22/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+  pointer-events: none;
+}
+
+.winter-share-ico::after {
+  content: "";
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  top: 100%;
+  height: 10px;
+  background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20100%2026%22%20preserveAspectRatio%3D%22none%22%3E%3Cpath%20d%3D%22M0%200h13l-6%2022zM24%200h13l-6%2018zM48%200h13l-6%2011zM72%200h13l-6%2021z%22%20fill%3D%22%23bde4fa%22%20stroke%3D%22%2379b9df%22%20stroke-width%3D%221.6%22%20stroke-linejoin%3D%22round%22/%3E%3C/svg%3E") center top / 100% 100% no-repeat;
+  pointer-events: none;
+}
+
+.winter-share-close-ico {
+  background: linear-gradient(135deg, #ffffffcc, #e3f3fd) !important;
+  border: 1.5px solid #ffffff !important;
+  box-shadow: 0 0 12px #6fc3f5 !important;
+  color: #4f86a6 !important;
+}
+
+.winter-share-close-ico:hover {
+  background: #ffffff !important;
+  color: #17567a !important;
+}
+
+.winter-share-urlbox {
+  background: #e6f4fd !important;
+  border: 1.5px solid #8cc0da !important;
+  color: #15415c !important;
+}
+
+.winter-share-mode {
+  position: relative;
+  overflow: visible;
+  background: #f0f8fd !important;
+  border: 2px solid #93c3dc !important;
+  border-radius: 18px !important;
+}
+
+.winter-share-mode:hover {
+  border-color: #5ca0cf !important;
+}
+
+.winter-share-mode-sel {
+  background: #d5eefc !important;
+  border: 2px solid #3b7dd8 !important;
+  box-shadow: 0 0 0 3px #b6d0f7 !important;
+}
+
+.winter-share-mode::before,
+.winter-share-sensor::before,
+.winter-share-close::before,
+.winter-share-apply::before {
+  content: "";
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  top: -8px;
+  height: 15px;
+  background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20400%2036%22%20preserveAspectRatio%3D%22none%22%3E%3Cpath%20d%3D%22M0%2018Q0%200%2024%202q22-5%2045%200q24-10%2048%200q22-6%2044%200q26-9%2052%200q22-5%2044%200q24-10%2048%200q22-6%2045%200q25-8%2050%200Q400%200%20400%2018Q360%2027%20330%2018Q290%2026%20260%2018Q220%2029%20190%2018Q150%2026%20120%2018Q80%2028%2050%2018Q20%2026%200%2018z%22%20fill%3D%22%23fff%22%20stroke%3D%22%23a9d4ee%22%20stroke-width%3D%222%22/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.winter-share-sensor {
+  position: relative;
+  overflow: visible;
+  background: #f9f8ea !important;
+  border: 2px solid #f7d35c !important;
+  border-radius: 20px !important;
+}
+
+.winter-share-sensor::after,
+.winter-share-apply::after,
+.winter-share-close::after {
+  content: "";
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  top: 100%;
+  height: 11px;
+  background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20320%2024%22%20preserveAspectRatio%3D%22none%22%3E%3Cpath%20d%3D%22M0%200h10l-5%2018zM24%200h10l-5%2011zM50%200h10l-5%2016zM80%200h10l-5%2012zM110%200h10l-5%2020zM144%200h10l-5%2013zM176%200h10l-5%2019zM210%200h10l-5%2010zM244%200h10l-5%2017zM278%200h10l-5%2012zM304%200h10l-5%2018z%22%20fill%3D%22%23bde4fa%22%20stroke%3D%22%2379b9df%22%20stroke-width%3D%221.3%22%20stroke-linejoin%3D%22round%22/%3E%3C/svg%3E") left top / 220px 100% repeat-x;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.winter-share-close {
+  position: relative;
+  overflow: visible;
+  background: #ebf4fa !important;
+  border: 2px solid #93c3dc !important;
+  color: #255473 !important;
+}
+
+.winter-share-close:hover {
+  background: #dceefb !important;
+}
+
+.winter-share-close::before,
+.winter-share-apply::before {
+  left: 8px;
+  right: 8px;
+  top: -7px;
+  height: 12px;
+}
+
+.winter-share-close::after,
+.winter-share-apply::after {
+  left: 10px;
+  right: 10px;
+  height: 8px;
+}
+
+.winter-share-apply {
+  position: relative;
+  overflow: visible;
+  background: #17567a !important;
+  color: #ffffff !important;
+  border: 1.5px solid #2b739c !important;
+}
+
+.winter-share-apply:hover {
+  background: #124663 !important;
+}
+
+.winter-share-scroll::-webkit-scrollbar {
+  width: 8px;
+}
+
+.winter-share-scroll::-webkit-scrollbar-track {
+  background: #e0f2fc;
+  border-radius: 6px;
+}
+
+.winter-share-scroll::-webkit-scrollbar-thumb {
+  background: #79b7d8;
+  border-radius: 6px;
+}
+

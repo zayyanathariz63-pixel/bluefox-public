@@ -5361,7 +5361,7 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                     : "bg-white border-r border-slate-200 text-slate-900"
               )}
             >
-              <div className="p-4 pt-6 flex-1 flex flex-col gap-1 overflow-y-auto">
+              <div className="p-4 pt-6 flex-1 min-h-0 flex flex-col gap-1 overflow-y-auto">
                 {/* Mode Fullscreen Header Info */}
                 {isHistoryFullScreen && (
                   <div className="flex items-center justify-between pb-3 mb-2 border-b border-slate-200 dark:border-slate-800">
@@ -5386,7 +5386,7 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
 
                 {/* 1. BAGIAN ATAS: Chat Baru & Menu Utama (Store, MCP, Web Utama, Setting) */}
                 {!isHistoryFullScreen && (
-                  <>
+                  <div className="shrink-0 flex flex-col">
                     <button 
                       onClick={startNewChat} 
                       className={cn(
@@ -5481,13 +5481,16 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                       )}
                     </div>
 
-                    <div className={cn("my-1", isWinter ? "winter-icicle-hr" : "border-t border-slate-200")} />
-                  </>
+                    <div className={cn("my-1 shrink-0", isWinter ? "winter-icicle-hr" : "border-t border-slate-200")} />
+                  </div>
                 )}
 
                 {/* 2. BAGIAN TENGAH: Riwayat Chat User (Dengan Search, Mode Fullscreen, Pin Priority, dan Tahan 1 Detik untuk Pin/Hapus) */}
-                <div className="flex-1 flex flex-col pt-2 min-h-0">
-                  <div className="flex items-center justify-between px-3 mb-2">
+                <div className={cn(
+                  "flex flex-col pt-2",
+                  isHistoryFullScreen ? "flex-1 min-h-0" : "flex-1 shrink-0 min-h-[260px]"
+                )}>
+                  <div className="flex items-center justify-between px-3 mb-2 shrink-0">
                     <span className={cn(
                       "text-[11px] font-bold uppercase tracking-wider",
                       isWinter ? "winter-subheading" : "text-slate-500"
@@ -5502,7 +5505,7 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-1.5 mb-2.5 px-2">
+                  <div className="flex items-center gap-1.5 mb-2.5 px-2 shrink-0">
                     <div className={cn("relative flex-1", isWinter && "winter-sidebar-search")}>
                       <Search size={14} className={cn("absolute left-3 top-1/2 -translate-y-1/2 z-10", isWinter ? "text-[#1672b8]" : "text-slate-400")} />
                       <input 
@@ -5535,7 +5538,7 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
                     "flex-1 overflow-y-auto pr-1",
                     isHistoryFullScreen 
                       ? "grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5 auto-rows-max p-1" 
-                      : "space-y-1"
+                      : "min-h-[180px] space-y-1"
                   )}>
                     {chatSessions.length === 0 ? (
                       <div className="p-4 text-center text-xs text-slate-400">
@@ -5616,7 +5619,7 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
               <div
                 ref={accountPanelRef}
                 className={cn(
-                  "relative overflow-x-clip border-t transition-colors",
+                  "relative shrink-0 overflow-x-clip border-t transition-colors",
                   isBlueRilis
                     ? "border-blue-500/20 bg-slate-900/60"
                     : isWinter
@@ -6812,6 +6815,7 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
           messages: messages,
         }}
         lang={lang}
+        isWinter={isWinter}
       />
 
       <MotionManualModal
