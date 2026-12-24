@@ -180,23 +180,23 @@ export function isUserKonco(
 }
 
 /**
- * Akses style app winter 2026 bluefox: Admin, Konco, atau Co-admin yang menyelesaikan Frost Pass Level 10.
+ * Akses style app winter 2026 bluefox: Admin, Konco, atau pengguna mana pun yang menyelesaikan Frost Pass Level 10.
  */
 export function hasWinterStyleAccess(
   emailOrUser?: string | { email?: string; user_metadata?: any; name?: string; identities?: any[] } | null
 ): boolean {
   const role = getUserRoleBadge(emailOrUser);
-  return role === 'admin' || role === 'konco' || (role === 'co-admin' && isFrostLevel10Unlocked());
+  return role === 'admin' || role === 'konco' || isFrostLevel10Unlocked();
 }
 
 /**
- * Akses Session Pass GTB: berlaku untuk Admin, Co-admin, dan Konco.
+ * Akses Frost Pass: terbuka untuk semua pengguna yang sudah login (termasuk non-badge).
+ * Fitur reset progres dan skip timer tetap khusus badge Admin.
  */
 export function hasSessionPassAccess(
-  emailOrUser?: string | { email?: string; user_metadata?: any; name?: string; identities?: any[] } | null
+  _emailOrUser?: string | { email?: string; user_metadata?: any; name?: string; identities?: any[] } | null
 ): boolean {
-  const role = getUserRoleBadge(emailOrUser);
-  return role === 'admin' || role === 'co-admin' || role === 'konco';
+  return true;
 }
 
 /**

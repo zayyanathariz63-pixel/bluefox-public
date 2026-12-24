@@ -51,6 +51,7 @@ import {
 import { UserGradientAvatar } from './UserGradientAvatar';
 import { PWAInstallButton } from './PWAInstallButton';
 import { FrostPassModal } from './FrostPassModal';
+import { FrostPassSettingsCard } from './frost/FrostPassSettingsCard';
 import {
   formatFrostXp,
   FROST_PASS_EVENT,
@@ -530,27 +531,13 @@ export function SettingsModal({
               <div className="w-full px-4 sm:px-6 md:px-8 pt-6 pb-10 max-w-2xl mx-auto">
                 {/* Settings Rows */}
                 <div className={cn("space-y-1.5", isWinter && "winter-settings-menu-list space-y-3")}>
-                  {/* 0. Frost Pass (Admin, Co-admin & Konco) */}
+                  {/* 0. Frost Pass (Semua pengguna dengan sesi aktif; reset & skip timer khusus Admin) */}
                   {canAccessSessionPass && (
-                    <button
+                    <FrostPassSettingsCard
+                      level={frostProgress.level}
+                      totalXp={frostProgress.totalXp}
                       onClick={() => setIsSessionPassOpen(true)}
-                      className="w-full text-left flex items-center justify-between gap-3 py-3.5 px-4 rounded-2xl border border-sky-200/90 bg-gradient-to-r from-[#f6fbff] via-[#e4f3ff]/90 to-[#d4ecfd]/85 hover:from-[#edf7ff] hover:to-[#c8e6fc] active:scale-[0.99] transition-all cursor-pointer mb-1.5 backdrop-blur-sm shadow-2xs"
-                    >
-                      <div className="flex items-center gap-3.5">
-                        <div className="w-10 h-10 rounded-xl bg-white/85 border border-sky-200 text-[#0f5c94] flex items-center justify-center shrink-0 shadow-2xs">
-                          <Snowflake size={19} strokeWidth={2.2} />
-                        </div>
-                        <span className="text-[16px] font-bold text-[#0b2545] tracking-tight">
-                          Frost Pass
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-mono font-semibold text-[#255378] tabular-nums whitespace-nowrap">
-                          Lv. {frostProgress.level} · {formatFrostXp(frostProgress.totalXp)} XP
-                        </span>
-                        <ChevronRight size={18} className="text-[#0f5c94] shrink-0" />
-                      </div>
-                    </button>
+                    />
                   )}
 
                   {/* 1. Info Akun (Interactive) */}
@@ -3043,7 +3030,7 @@ export function SettingsModal({
               </motion.div>
             )}
           </AnimatePresence>
-          {/* Full-screen Frost Pass Modal (Admin, Co-admin & Konco) */}
+          {/* Full-screen Frost Pass Modal (Semua pengguna; reset & skip timer khusus Admin) */}
           <FrostPassModal
             isOpen={isSessionPassOpen}
             onClose={() => setIsSessionPassOpen(false)}
