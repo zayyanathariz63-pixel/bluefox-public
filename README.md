@@ -17,7 +17,7 @@ Berikut adalah beberapa tampilan antarmuka dari aplikasi:
 
 ## Unduh Aplikasi (Download APK)
 Anda dapat mengunduh versi stabil terbaru dari aplikasi ini melalui tautan di bawah ini:
-- [Unduh APK Terbaru dari GitHub Releases](https://github.com/zayyanathariz63-pixel/TMPA-chat/releases/latest)
+- aplikasi Android sudah Lama di hentikan jadi pindah ke website resmi 
 
 ## Cara Instalasi di Android
 1. Unduh file `app-debug.apk` atau file rilis dari halaman **Releases**.
