@@ -10,6 +10,7 @@ import { useLanguage } from '../lib/i18n';
 import { supabase } from '../lib/supabase';
 import { isUserAdmin } from '../lib/accountManager';
 import { getProviderClientId, setProviderClientId, isValidClientId } from '../lib/env';
+import { WinterToast, useIsWinterStyle } from './WinterToast';
 
 interface IntegrationsPageProps {
   onBack?: () => void;
@@ -34,6 +35,7 @@ interface McpService {
 export function IntegrationsPage({ onBack, user: propUser }: IntegrationsPageProps) {
   const { lang } = useLanguage();
   const isId = lang === 'id';
+  const isWinter = useIsWinterStyle();
 
   const [activeUser, setActiveUser] = useState<any>(propUser || null);
   const [isAdmin, setIsAdmin] = useState<boolean>(() => isUserAdmin(propUser));
@@ -632,15 +634,23 @@ export function IntegrationsPage({ onBack, user: propUser }: IntegrationsPagePro
       {/* Toast Notifikasi */}
       <AnimatePresence>
         {toastMessage && (
-          <motion.div
-            initial={{ opacity: 0, y: -20 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -20 }}
-            className="fixed top-6 left-1/2 -translate-x-1/2 z-50 bg-blue-600/90 text-white px-5 py-2.5 rounded-2xl shadow-2xl border border-blue-400/40 text-xs sm:text-sm font-semibold flex items-center gap-2 backdrop-blur-md"
-          >
-            <Check size={16} className="text-white" />
-            <span>{toastMessage}</span>
-          </motion.div>
+          isWinter ? (
+            <WinterToast
+              message={toastMessage}
+              position="top"
+              onClick={() => setToastMessage(null)}
+            />
+          ) : (
+            <motion.div
+              initial={{ opacity: 0, y: -20 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -20 }}
+              className="fixed top-6 left-1/2 -translate-x-1/2 z-50 bg-blue-600/90 text-white px-5 py-2.5 rounded-2xl shadow-2xl border border-blue-400/40 text-xs sm:text-sm font-semibold flex items-center gap-2 backdrop-blur-md"
+            >
+              <Check size={16} className="text-white" />
+              <span>{toastMessage}</span>
+            </motion.div>
+          )
         )}
       </AnimatePresence>
 

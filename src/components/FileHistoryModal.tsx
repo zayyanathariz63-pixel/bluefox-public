@@ -11,6 +11,7 @@ import {
   clearAllLocalFiles, 
   LocalStoredFile 
 } from '../lib/fileStorage';
+import { WinterToast, useIsWinterStyle } from './WinterToast';
 
 interface FileHistoryModalProps {
   isOpen: boolean;
@@ -21,6 +22,7 @@ interface FileHistoryModalProps {
 export function FileHistoryModal({ isOpen, onClose, onSelectFile }: FileHistoryModalProps) {
   const { lang, t } = useLanguage();
   const isId = lang === 'id';
+  const isWinter = useIsWinterStyle();
 
   const [files, setFiles] = useState<LocalStoredFile[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -425,15 +427,23 @@ export function FileHistoryModal({ isOpen, onClose, onSelectFile }: FileHistoryM
       {/* Action Toast Notification */}
       <AnimatePresence>
         {toastMessage && (
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 20 }}
-            className="fixed bottom-6 left-1/2 -translate-x-1/2 z-80 px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-medium shadow-xl border border-slate-700 flex items-center gap-2 pointer-events-none"
-          >
-            <Check size={14} className="text-emerald-400" />
-            <span>{toastMessage}</span>
-          </motion.div>
+          isWinter ? (
+            <WinterToast
+              message={toastMessage}
+              position="bottom"
+              onClick={() => setToastMessage(null)}
+            />
+          ) : (
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 20 }}
+              className="fixed bottom-6 left-1/2 -translate-x-1/2 z-80 px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-medium shadow-xl border border-slate-700 flex items-center gap-2 pointer-events-none"
+            >
+              <Check size={14} className="text-emerald-400" />
+              <span>{toastMessage}</span>
+            </motion.div>
+          )
         )}
       </AnimatePresence>
     </div>

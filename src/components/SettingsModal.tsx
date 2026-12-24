@@ -52,6 +52,7 @@ import { UserGradientAvatar } from './UserGradientAvatar';
 import { PWAInstallButton } from './PWAInstallButton';
 import { FrostPassModal } from './FrostPassModal';
 import { FrostPassSettingsCard } from './frost/FrostPassSettingsCard';
+import { WinterToast } from './WinterToast';
 import {
   formatFrostXp,
   FROST_PASS_EVENT,
@@ -3019,15 +3020,23 @@ export function SettingsModal({
           {/* Subtle Clean Interactive Toast Box */}
           <AnimatePresence>
             {toastMessage && (
-              <motion.div 
-                initial={{ opacity: 0, y: 40 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: 40 }}
-                className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white text-sm py-3 px-5 rounded-full flex items-center gap-2 shadow-2xl tracking-normal border border-slate-800 whitespace-nowrap font-medium"
-              >
-                <Check size={16} className="text-emerald-400 stroke-[3]" />
-                <span>{toastMessage}</span>
-              </motion.div>
+              isWinter ? (
+                <WinterToast
+                  message={toastMessage}
+                  position="bottom"
+                  onClick={() => setToastMessage(null)}
+                />
+              ) : (
+                <motion.div 
+                  initial={{ opacity: 0, y: 40 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 40 }}
+                  className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white text-sm py-3 px-5 rounded-full flex items-center gap-2 shadow-2xl tracking-normal border border-slate-800 whitespace-nowrap font-medium"
+                >
+                  <Check size={16} className="text-emerald-400 stroke-[3]" />
+                  <span>{toastMessage}</span>
+                </motion.div>
+              )
             )}
           </AnimatePresence>
           {/* Full-screen Frost Pass Modal (Semua pengguna; reset & skip timer khusus Admin) */}

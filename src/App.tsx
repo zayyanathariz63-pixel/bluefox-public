@@ -31,6 +31,7 @@ import { BluefoxLiveChatRoom } from './components/BluefoxLiveChatRoom';
 import { AccountIceAnimation, AccountIceAnimationHandle } from './components/AccountIceAnimation';
 import { WinterHomeScene } from './components/WinterHomeScene';
 import { WinterOverlaySnow } from './components/WinterOverlaySnow';
+import { WinterToast } from './components/WinterToast';
 import { FrostPassModal } from './components/FrostPassModal';
 import { 
   SavedAccount, 
@@ -6903,15 +6904,23 @@ ${allMem.length > 0 ? `**Daftar Memori Aktif (${allMem.length}):**\n${allMem.map
       {/* Floating Action Toast Feedback */}
       <AnimatePresence>
         {showActionToast && (
-          <motion.div
-            initial={{ opacity: 0, y: -20, scale: 0.95 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -20, scale: 0.95 }}
-            className="fixed top-6 left-1/2 -translate-x-1/2 z-50 bg-neutral-900/95 border border-neutral-700 text-white px-4 py-2.5 rounded-2xl shadow-2xl flex items-center gap-2.5 backdrop-blur-md text-sm font-medium"
-          >
-            <Check size={16} className="text-emerald-400 flex-shrink-0" />
-            <span>{showActionToast}</span>
-          </motion.div>
+          isWinter && canUseWinter ? (
+            <WinterToast
+              message={showActionToast}
+              position="top"
+              onClick={() => setShowActionToast(null)}
+            />
+          ) : (
+            <motion.div
+              initial={{ opacity: 0, y: -20, scale: 0.95 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -20, scale: 0.95 }}
+              className="fixed top-6 left-1/2 -translate-x-1/2 z-50 bg-neutral-900/95 border border-neutral-700 text-white px-4 py-2.5 rounded-2xl shadow-2xl flex items-center gap-2.5 backdrop-blur-md text-sm font-medium"
+            >
+              <Check size={16} className="text-emerald-400 flex-shrink-0" />
+              <span>{showActionToast}</span>
+            </motion.div>
+          )
         )}
       </AnimatePresence>
 
